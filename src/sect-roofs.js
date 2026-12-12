@@ -72,10 +72,10 @@ function patina(color,wood,lacquer=false){
     mat.customProgramCacheKey=()=>lacquer?'朱漆罩面':wood?'漆木细纹':'山墙粉灰';return mat;
 }
 export function sectPalette(){
-    return {tile:glaze(),gold:pigment('#bd9458',.43,.56),ridge:pigment('#576f69',.58,.23),wood:patina('#824438',true),
-        lacquer:patina('#bd432d',true,true),beam:pigment('#51382e'),blue:pigment('#285856',.62),plaster:patina('#d6c9ac',false),
-        ink:pigment('#243b3c'),paper:new T.MeshStandardMaterial({color:'#e0c7a1',emissive:'#d69a5a',emissiveIntensity:.13,roughness:.87}),
-        silver:pigment('#98b7ba',.32,.49),jade:new T.MeshStandardMaterial({color:'#7dc2b1',emissive:'#4eaa98',emissiveIntensity:.38,metalness:.21,roughness:.31})};
+    return {tile:glaze(),gold:pigment('#be975a',.40,.58),ridge:pigment('#4d6560',.56,.24),wood:patina('#743e33',true),
+        lacquer:patina('#9f3626',true,true),beam:pigment('#49332a'),blue:pigment('#234e4d',.60),plaster:patina('#cfc2a5',false),
+        ink:pigment('#1f3436'),paper:new T.MeshStandardMaterial({color:'#e0c7a1',emissive:'#d69a5a',emissiveIntensity:.14,roughness:.87}),
+        silver:pigment('#98b7ba',.32,.49),jade:new T.MeshStandardMaterial({color:'#7dc2b1',emissive:'#4eaa98',emissiveIntensity:.40,metalness:.21,roughness:.31})};
 }
 export function localFrame(w,x,y,z,yaw=0){
     const c=Math.cos(yaw),s=Math.sin(yaw);
@@ -132,7 +132,21 @@ export function tiledRoof(frame,p,width,depth,h,base,opt={}){
         w.tube(path,thickness*.95,p.ridge);
         const end=pt(f,u,0),sx=u?1:-1,sz=f?-1:1;
         const horn=[end,[end[0]+sx*.31,end[1]+.17,end[2]+sz*.19],[end[0]+sx*.47,end[1]+.51,end[2]+sz*.25],[end[0]+sx*.42,end[1]+.76,end[2]+sz*.21]];
-        if(opt.detail)w.tube(horn.map(t=>at(...t)),thickness*.65,p.gold);
+        if(opt.detail){
+            w.tube(horn.map(t=>at(...t)),thickness*.65,p.gold);
+            // 重要殿阁、山门与七星阁垂脊添加脊兽列队与翼角悬垂青铜风铎
+            const beastCount=width>7?4:3;
+            for(let b=0;b<beastCount;b++){
+                const q=pt(f,u,.055+b*.085),sc=(.75-b*.08)*Math.min(1.15,width/6.5);
+                const bp=at(q[0],q[1]+thickness*1.05,q[2]);
+                w.box(.14*sc,.13*sc,.19*sc,p.ridge,bp,frame.yaw+Math.atan2(sx,sz));
+                w.cyl(.042*sc,.068*sc,.17*sc,b===0?p.gold:p.ridge,bp.clone().add(V(0,.12*sc,0)),6);
+            }
+            const bell=at(end[0]+sx*.22,end[1]-.04,end[2]+sz*.16);
+            w.beam(bell,bell.clone().add(V(0,-.26,0)),.013,p.gold);
+            w.cyl(.05,.105,.17,p.gold,bell.clone().add(V(0,-.35,0)),6);
+            w.box(.072,.11,.015,p.gold,bell.clone().add(V(0,-.54,0)),frame.yaw+Math.atan2(sx,sz));
+        }
     }
     if(R>.08){
         frame.box(2*R,thickness*1.7,thickness*2.1,p.ridge,0,base+h,0);

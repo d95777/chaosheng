@@ -54,7 +54,8 @@ export function plantHeadland(scene,world,materials,groom){
     for(const [x,z,size] of [[-4,80,1.22],[-10,82,1.05],[2,83,.88],[-7,77,1.02],[-11,86,.72],[-1,76,.7]]){
         if(x!==-11 && x!==-7){windPine(world,groom,x,top(x,z)-.08,z,size*1.48,2.68+.16*Math.sin(z));continue;}
         const root=V(x,top(x,z)-.35,z);
-        const topPoint=root.clone().add(V(-1.7*size,7.8*size,.72*size));
+        const sweep=x===-7?1:-1;
+        const topPoint=root.clone().add(V(sweep*2.16*size,7.85*size,.72*size));
         // 根颈和迎风侧的露根贴合岩顶，枝干从地表逐渐收细。
         for(let k=0;k<6;k++){
             const a=k*2.39996+x,dx=Math.cos(a)*size,dz=Math.sin(a)*size;
@@ -63,11 +64,28 @@ export function plantHeadland(scene,world,materials,groom){
             world.beam(root.clone().add(V(0,.88*size,0)),knee,.31*size,bark,.19*size);
             world.beam(knee,toe,.21*size,bark,.027*size);
         }
-        const shoulder=root.clone().add(V(.32*size,4.1*size,.65*size));
-        world.beam(root,shoulder,.52*size,bark,.36*size);world.beam(shoulder,topPoint,.36*size,bark,.23*size);
+        // 近岸主松沿风伸展，在回弯处发出横枝。用同一条骨架给分枝定位。
+        const trunk=[root,...[[.23,1,.14],[1.03,2.52,.51],[.61,3.92,.63],
+            [1.62,4.8,.38],[1.37,6.1,.33],[2.33,6.85,.44]].map(([u,h,v])=>
+            root.clone().add(V(u*sweep,h,v).multiplyScalar(size))),topPoint];
+        const axis=new T.CatmullRomCurve3(trunk),radii=[.56,.46,.39,.34,.27,.205,.14,.055];
+        const bole=new T.TubeGeometry(axis,84,1,24,false),verts=bole.attributes.position;
+        for(let i=0;i<=84;i++){
+            const t=i/84,mid=axis.getPointAt(t),j=Math.min(6,Math.floor(t*7));
+            const radius=size*T.MathUtils.lerp(radii[j],radii[j+1],t*7-j);
+            for(let k=0;k<=24;k++){
+                const n=i*25+k;
+                const v=V().fromBufferAttribute(verts,n).sub(mid)
+                    .multiplyScalar(radius*(1+.098*Math.sin(k*Math.PI*.25+t*6)+.067*Math.cos(k*Math.PI/6-t*3)+.022*Math.sin(k*Math.PI*.75+t*9))).add(mid);
+                verts.setXYZ(n,v.x,v.y,v.z);
+            }
+        }
+        bole.computeVertexNormals();world.add(bole,bark);
         for(let i=0;i<8;i++){
-            const a=i*2.4+rand();const origin=shoulder.clone().lerp(topPoint,i/8);
-            twig(origin,V(Math.cos(a),between(.35,.92),Math.sin(a)).normalize(),size*between(2.8,4.4),.18*size,3);
+            const a=i*2.4+rand(),origin=axis.getPointAt(.46+i*.072);
+            const slope=between(.35,.92)-(i<4?.47:.13);
+            twig(origin,V(Math.cos(a)+.24*sweep,slope,Math.sin(a)).normalize(),
+                size*between(2.8,4.4)*(i===0?1.32:1-.043*i),.18*size,3);
         }
     }
     // 裸岩之间的背风土窝，使用一批按地表高度种植的草簇。

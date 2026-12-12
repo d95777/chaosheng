@@ -30,7 +30,7 @@ const fragment=`
     varying vec2 surface;varying float head,air;varying vec3 location;
     varying float flow,collision;
     uniform vec3 sunlight;
-    uniform float seed,attached; varying float swell;
+    uniform float seed,attached,fallDaylight; varying float swell;
     ${skySampling}
     float hash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
     float field(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -68,15 +68,23 @@ const fragment=`
         spindrift+=vec3(.82,.48,.17)*sprayRim;
         float crosswave=field(vec2(coord*13.+fold*2.,stream*2.6+head*.82));
         float filaments=field(vec2(coord*68.+fold*4.,stream*1.5+head*.33));
+        float fineSilk=field(vec2(coord*115.+wav*3.5,stream*2.1+head*.6));
         float lace=smoothstep(.49,.70,.46*rope+.32*pockets+.22*fleck);
-        bubbles=clamp(bubbles+.13*air*lace+.10*float(seed>3.&&seed<8.)-attached*.11+(.25*crosswave+.15*filaments-.18)*air,0.,1.);
+        bubbles=clamp(bubbles+.14*air*lace+.10*float(seed>3.&&seed<8.)-attached*.11+(.25*crosswave+.16*filaments-.18)*air,0.,1.);
         vec3 water=mix(film,spindrift,smoothstep(.10,.84,bubbles));
-        water+=vec3(.20,.24,.24)*smoothstep(.56,.83,.51*filaments+.49*crosswave)*(.55+air);
+        // 强化飞瀑高光水丝与日光掠射银辉，月夜同步沉静为银练质感
+        float dayScale=mix(.28,1.,fallDaylight);
+        water+=vec3(.24,.28,.28)*smoothstep(.54,.82,.45*filaments+.35*crosswave+.20*fineSilk)*(.60+air);
+        water+=vec3(.95,.72,.42)*pow(max(dot(-eye,sunlight),0.),4.5)*air*fray*(.26+.55*fineSilk)*fallDaylight;
         water+=attached*(.08+.45*grazing)*smoothstep(.51,.78,fibre)*min(reflection,vec3(1.));
-        float opacity=silhouette*holes*(.27+.58*bubbles+.15*grazing+.12*rope+.15*swell);
+        water*=dayScale;
+        // 瀑口（head 接近 0）与入水底端自然羽化过渡，消除直切石壁的硬边界
+        float mouthFade=smoothstep(0.,1.35,head);
+        float plungeFade=smoothstep(-.25,.75,location.y);
+        float opacity=silhouette*holes*mouthFade*plungeFade*(.27+.58*bubbles+.15*grazing+.12*rope+.15*swell);
         gl_FragColor=vec4(water,opacity);
     }`;
-function buildStream(scene,channel,seed,clock,panorama){
+function buildStream(scene,channel,seed,clock,panorama,fallDaylight){
     const perimeter=32,pos=[],uv=[],travel=[],clearance=[],passage=[],impact=[],index=[];
     let arrival=0,row=0,distance=0,elapsed=0,speed=2.0,foam=0,previous;
     // 椭圆横断面由宽水舌逐渐变成有厚度的水束；环绕镜头能看见侧缘。
@@ -121,7 +129,7 @@ function buildStream(scene,channel,seed,clock,panorama){
     const g=new T.BufferGeometry();
     for(const [name,data,size] of [['position',pos,3],['uv',uv,2],['travel',travel,1],['clearance',clearance,1],['passage',passage,1],['impact',impact,1]])g.setAttribute(name,new T.Float32BufferAttribute(data,size));
     g.setIndex(index);g.computeBoundingSphere();
-    const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:{clock,epoch:{value:48.18-arrival},attached:{value:channel===channels[2]?1:0},seed:{value:seed},sunlight:{value:sunVector},panorama:{value:panorama}},transparent:true,depthWrite:false,side:T.FrontSide});
+    const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:{clock,epoch:{value:48.18-arrival},attached:{value:channel===channels[2]?1:0},seed:{value:seed},sunlight:{value:sunVector},panorama:{value:panorama},fallDaylight},transparent:true,depthWrite:false,side:T.FrontSide});
     const mesh=new T.Mesh(g,material);mesh.renderOrder=3;scene.add(mesh);
 }
 // 外缘碎水随下落加速。每条侧流保有独立相位，在临近落点时展开。
@@ -160,8 +168,8 @@ function fallingDrops(scene,channel,clock,seed){
     const mesh=new T.Mesh(g,mat);mesh.frustumCulled=false;mesh.renderOrder=4;scene.add(mesh);
 }
 export function eastFalls(scene,swell,panorama){
-    const clock={value:0};channels.forEach((c,i)=>{
-        buildStream(scene,c,i*5.13,clock,panorama);if(i<2)fallingDrops(scene,c,clock,813+i*79);
+    const clock={value:0},fallDaylight={value:1};channels.forEach((c,i)=>{
+        buildStream(scene,c,i*5.13,clock,panorama,fallDaylight);if(i<2)fallingDrops(scene,c,clock,813+i*79);
     });
     impactFan(scene,clock);
     const jets=sprayPool(scene,2200),rand=randomSource(64090),p=new T.Vector3(),v=new T.Vector3();
@@ -188,10 +196,12 @@ export function eastFalls(scene,swell,panorama){
             }
         }
     }
-    return time=>{
+    const updater=time=>{
         clock.value=time;
         if(last<0||time<last||time-last>2.8){jets.reset();carry.fill(0);last=time-2.8;}
         while(last+.048<=time){last+=.048;release(last,.048);}
         jets.update(time,true);
     };
+    updater.setDaylight=v=>{fallDaylight.value=v;};
+    return updater;
 }

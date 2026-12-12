@@ -76,7 +76,7 @@ function emit(world,material,pos,uv,index,faceted=false){
 }
 // 岩趾在下坡面伸出，在上山石阶与庭院门口内收。
 export function buildHallTerrace(world,m,ground,site,id){
-    const rim=rims[id].map(([x,z])=>[site.x+x,site.z+z]);
+    const rim=rims[id].map(([x,z])=>[site.x+x*(id===0?1+.36*smooth(2.3,7.85,Math.abs(x)):1),site.z+z]);
     const top=site.y+.015,ring=[],rock=[],rockUV=[],rockIdx=[],wall=[],wallUV=[],wallIdx=[];
     let run=0;const starts=[];
     for(let i=0;i<rim.length;i++){

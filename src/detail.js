@@ -1,5 +1,6 @@
 import {sunVector} from './painted-sky.js';
 import {rainStone} from './rain-stone.js';
+import {causticsState,causticsGLSL} from './water-caustics.js';
 import {dampMap} from './fall-channel.js';
 import {ground,cityOccupied,marketSites} from './mountain-city.js';
 import * as T from 'three';
@@ -17,14 +18,18 @@ export function enrichTerrain(scene,world,mat,plants){
  };
  rainStone(mat.stone);
  // 世界空间岩层和苔藓保持跨网格连续，不依赖简单拉伸贴图。
- const watercourseMoisture=dampMap(T);
+ const watercourseMoisture=dampMap({DataTexture:T.DataTexture,LinearFilter:T.LinearFilter});
  mat.rock.onBeforeCompile=shader=>{
   shader.uniforms.watercourseMoisture={value:watercourseMoisture};
   shader.uniforms.rockSun={value:sunVector};
   shader.uniforms.jointMap={value:mat.rock.userData.joints};
+  shader.uniforms.uCausticTime=causticsState.time;
+  shader.uniforms.uCausticDay=causticsState.day;
+  shader.uniforms.uCausticDusk=causticsState.dusk;
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 terrainPosition; varying vec3 terrainNormal;').replace('#include <begin_vertex>','#include <begin_vertex>\nterrainPosition=(modelMatrix*vec4(position,1.)).xyz;terrainNormal=normalize(mat3(modelMatrix)*normal);');
   shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
   varying vec3 terrainPosition;varying vec3 terrainNormal;
+  ${causticsGLSL}
   float thash(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
   float tn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(thash(i),thash(i+vec3(1,0,0)),f.x),mix(thash(i+vec3(0,1,0)),thash(i+vec3(1,1,0)),f.x),f.y),mix(mix(thash(i+vec3(0,0,1)),thash(i+vec3(1,0,1)),f.x),mix(thash(i+vec3(0,1,1)),thash(i+vec3(1,1,1)),f.x),f.y),f.z);}
   uniform sampler2D jointMap,watercourseMoisture;uniform vec3 rockSun;
@@ -55,6 +60,13 @@ export function enrichTerrain(scene,world,mat,plants){
       vec3 grad=vec3(.79*slo.x-.22*slo.y,.18*slo.x+slo.y,.54*slo.x+.16*slo.y);
       vec3 rockNormal=normalize(mix(wn,bump,.54)+(grad-wn*dot(grad,wn))*(.53*(1.-smoothstep(.3,.88,wn.y))));
       normal=normalize(mat3(viewMatrix)*rockNormal);
+      // 在视空间由连续的高度场恢复细节法线。远处衰减，防止亮面随相机移动闪动。
+      vec3 dxStone=dFdx(-vViewPosition),dyStone=dFdy(-vViewPosition);
+      vec3 txStone=cross(dyStone,normal),tyStone=cross(normal,dxStone);
+      float determinantStone=dot(dxStone,txStone);
+      vec3 slopeStone=(dFdx(rockHeight)*txStone+dFdy(rockHeight)*tyStone)*
+          sign(determinantStone)/max(.000001,abs(determinantStone));
+      normal=normalize(normal-(.32+.68*closeRock)*slopeStone/(1.+.49*length(slopeStone)));
   `).replace('#include <color_fragment>',`#include <color_fragment>
   vec3 q=terrainPosition;float broad=tn(q*.19),grain=tn(q*3.2),fine=tn(q*11.);float stratum=sin(q.y*2.4+tn(q*.24)*5.);float crevice=smoothstep(.72,.93,tn(vec3(q.x*1.1,q.y*.19,q.z*1.1)));
   diffuseColor.rgb*=.66+broad*.65+grain*.18;
@@ -76,11 +88,40 @@ export function enrichTerrain(scene,world,mat,plants){
   float striation=tn(vec3(q.x*.65,q.y*.066,q.z*.61)+broad*1.8);
   float runoff=smoothstep(.54,.74,striation+.15*(grain-.5));
   float seams=jointsAt(q).r;
-  float mossBed=.48*ledgeSoil+.22*shelter+.17*runoff+.13*seams;
-  float growth=smoothstep(.32,.60,mossBed+.27*(broad-.48)+.13*(grain-.5));
-  growth*=smoothstep(.4,3.8,q.y)*(1.-smoothstep(.82,1.,mineral)*.42);
-  vec3 lichen=mix(vec3(.054,.089,.043),vec3(.111,.135,.067),grain*.68+.32*mineral);
-  diffuseColor.rgb=mix(diffuseColor.rgb,lichen*(.74+.58*fine),growth*.81);
+  // 以同一组岩缝决定渗水、苔斑和微观起伏，避开浪花直接拍打的潮线。
+  vec3 eroded=q+vec3(.066*grain+.31*broad,.076*grain+.22*striation,.053*grain-.16*broad);
+  vec3 weightStone=pow(abs(cliffN),vec3(3.));
+  weightStone/=max(.0001,dot(weightStone,vec3(1.)));
+  vec2 uvWest=vec2(eroded.z-.13*eroded.y,eroded.y+.18*eroded.z);
+  vec2 uvEast=vec2(eroded.x+.18*eroded.y,eroded.y-.23*eroded.x);
+  vec4 scaleStone=texture2D(jointMap,uvWest*vec2(.081,.119))*weightStone.x
+      +texture2D(jointMap,eroded.xz*.097)*weightStone.y
+      +texture2D(jointMap,uvEast*vec2(.084,.127))*weightStone.z;
+  vec4 gritStone=texture2D(jointMap,uvWest*.26)*weightStone.x
+      +texture2D(jointMap,eroded.xz*.33)*weightStone.y
+      +texture2D(jointMap,uvEast*.31)*weightStone.z;
+  float closeRock=1.-smoothstep(35.,141.,length(vViewPosition));
+  float reliefLine=(scaleStone.r*(.31+.54*runoff)+gritStone.r*.31*closeRock)*smoothstep(.19,.63,broad+.22*(grain-.5));
+  float flake=tn(q*vec3(2.62,5.3,3.52)+striation*1.54);
+  float dots=texture2D(map,q.zy*1.47).r*weightStone.x+texture2D(map,q.xz*1.47).r*weightStone.y
+      +texture2D(map,q.xy*1.47).r*weightStone.z;
+  float granules=clamp(3.6*(dots-.30),-.52,.52)*closeRock;
+  float skin=.45*grain+.32*fine+.23*flake+.46*granules;
+  float wetSeam=max(seams,.84*scaleStone.r);
+  float overhang=smoothstep(-.57,.05,cliffN.y);
+  float moisture=.34*ledgeSoil+.19*shelter+.26*runoff+.28*wetSeam+.21*crevice;
+  float mossBed=moisture+.31*(broad-.46)+.32*(skin-.46)+.14*(flake-.52);
+  float fringe=.04+.32*fwidth(mossBed);
+  float growth=smoothstep(.484-fringe,.52+fringe,mossBed);
+  growth*=smoothstep(.84,3.25,q.y)*overhang;
+  vec3 lichen=mix(vec3(.012,.037,.015),vec3(.087,.164,.048),
+      smoothstep(.25,.76,skin+.11*ledgeSoil+.055*(1.-shelter)));
+  float flakeHeight=(.48*flake+.24*scaleStone.a+.28*grain-.58*reliefLine);
+  float rimGrowth=4.*growth*(1.-growth);
+  float rockHeight=.057*flakeHeight+.029*growth*(.64+.72*skin)+.016*granules-.056*seams;
+  diffuseColor.rgb*=clamp(.87+.28*flakeHeight+.124*(scaleStone.a-.5)+.32*granules-.31*reliefLine,.44,1.26);
+  diffuseColor.rgb=mix(diffuseColor.rgb,lichen*(.48+.86*fine+.21*flake+.54*granules),growth*.87);
+  diffuseColor.rgb*=1.-.19*rimGrowth;
   diffuseColor.rgb*=mix(vec3(1.),vec3(.74,.80,.77),runoff*(1.-ledgeSoil)*(.36+.64*shelter));
   diffuseColor.rgb*=.94+fine*.12;
   float tideLine=1.-smoothstep(.45,2.05,q.y+.52*(broad-.5));
@@ -94,10 +135,16 @@ export function enrichTerrain(scene,world,mat,plants){
   float pocket=smoothstep(.55,.76,tn(q*.17+11.)+.12*tn(q*.64))*smoothstep(.22,.63,terrainNormal.y);
   diffuseColor.rgb*=mix(vec3(1.),vec3(1.18,1.12,1.04),sunFace*bluff);
   diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.47,.61,.41),bluff*pocket);
-  diffuseColor.rgb*=mix(1.,.53,wetness);
+  // 3A 扫描级垂直雨蚀深沟与岩壁沧桑微暗化，强化近景悬崖雕塑厚重感
+  float rainGroove=smoothstep(.58,.86,tn(vec3(q.x*.92,q.y*.12,q.z*.92)+broad*1.4))*(1.-smoothstep(.35,.82,terrainNormal.y));
+  diffuseColor.rgb*=1.-.18*rainGroove;
+  diffuseColor.rgb*=mix(1.,.50,wetness);
   `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-      roughnessFactor=mix(mix(.79+.17*grain,.27+.14*grain,wetness),.88,growth*.76);
-  `);
+      roughnessFactor=mix(mix(.77+.17*grain,.27+.13*grain,clamp(wetness+.25*wetSeam,0.,1.)),.96,growth*.91);
+      // 裸岩迎光面极轻微石英颗粒微反光
+      roughnessFactor=clamp(roughnessFactor-.05*smoothstep(.70,.95,grain)*(1.-growth),0.14,0.98);
+  `).replace('#include <opaque_fragment>',`outgoingLight+=waterCausticBounce(terrainPosition,normalize(terrainNormal),7.2,.44)*diffuseColor.rgb;
+      #include <opaque_fragment>`);
  };
  // 小片树丛只种在实际岩面，街巷交由建筑场地排布。
  for(const [x,z,size] of [[-28,12,.52],[-26,15,.7],[23,1,.53],[18,11,.62],[17,13,.55]]){

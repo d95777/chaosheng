@@ -1,1 +1,128 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>听澜剑宗 · 雨霁青山 · 云开见日</title><link rel="icon" href="data:,"><link rel="stylesheet" href="./src/style.css"><body><main id="stage"></main><div id="loading"><b>沧 溟 山</b><span>潮声渐近，山门初现</span></div><header><div class="brand">沧 溟 山<small>东海 · 听澜剑宗</small></div><div><button id="walk" aria-pressed="false">步行入宗</button><button id="dive">观鲲入海</button><button id="quality" aria-label="切换画质">极致画质</button><button id="hide">沉浸 · H</button></div></header><section id="title"><span>东海山门</span><h1>听澜剑宗</h1><p>渡听潮桥，登问道殿。</p></section><footer><span>拖动环顾 · 滚轮靠近</span><nav><button data-view="0" class="active">宗门全景</button><button data-view="11">云开见日</button><button data-view="10">听潮桥</button><button data-view="1">听澜山门</button><button data-view="8">问道殿</button><button data-view="2">洗剑台</button><button data-view="3">七星阁</button><button data-view="4">云舟渡</button><button data-view="5">后山栈道</button><button data-view="6">弟子院</button><button id="yardWalk" aria-pressed="false">沿巷看院</button><button data-view="7">礁岸观潮</button><button data-view="9">双涧飞瀑</button><button data-view="kun">护山灵鲲</button><button id="tour">缓慢巡游</button></nav><span id="status">山海初见</span></footer><button id="restore">返回界面 · H</button><output id="metrics" hidden></output><script>window.addEventListener('error',e=>{document.querySelector('#loading').textContent='渲染异常：'+e.message});</script><script type="module" src="./src/main.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>听澜剑宗 · 雨霁青山 · 云开见日</title>
+<link rel="icon" href="data:,">
+<script type="module" src="./src/main.js"></script>
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<main id="stage"></main>
+<div class="vignette-top" aria-hidden="true"></div>
+<div class="vignette-bottom" aria-hidden="true"></div>
+<div class="cinema-bar top" aria-hidden="true"></div>
+<div class="cinema-bar bottom" aria-hidden="true"></div>
+<div id="cinemaCurtain" aria-hidden="true"></div>
+<div id="cinemaSub" aria-live="polite">
+  <strong id="cinemaTitle"></strong>
+  <span id="cinemaCaption"></span>
+</div>
+<button id="cinemaExit">退出电影巡礼 · Esc</button>
+
+<div id="loading" role="status" aria-live="polite">
+  <div class="load-crest" aria-hidden="true"></div>
+  <b>沧 溟 山</b>
+  <span id="load-stage">潮声渐近，山门初现</span>
+  <div class="load-track" aria-hidden="true"><div id="load-bar"></div></div>
+  <small id="load-pct">0%</small>
+</div>
+
+<header>
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">宗</span>
+    <div>
+      <strong>沧 溟 山</strong>
+      <small>东海 · 听澜剑宗</small>
+    </div>
+  </div>
+  <div class="toolbar">
+    <button id="celestialBtn" aria-pressed="true" title="演绎或隐去五阶段结元婴天象：灵柱→星涡→金木水火土灵珠→灵树→仙晕 (G)">结婴天象</button>
+    <button id="flightBtn" aria-pressed="false" title="御剑巡天：穿拱飞跃全宗，按 WASD 随时接管自由飞行 (F)">御剑巡天</button>
+    <button id="cinemaBtn" aria-pressed="false" title="2.39:1 宽银幕 3A 电影巡礼 (C)">电影巡礼</button>
+    <button id="walk" aria-pressed="false" title="沿听潮桥步行登上问道殿">步行入宗</button>
+    <button id="dive" title="重播护山灵鲲入海跃出">观鲲入海</button>
+    <button id="timeBtn" title="切换天光时辰 (T)">雨霁初晴</button>
+    <button id="rainBtn" aria-pressed="false" title="切换晴岚或烟雨细雨 (R)">晴岚</button>
+    <button id="styleBtn" aria-pressed="false" title="切换 3A 映画或宋画水墨画风 (V)">3A 映画</button>
+    <button id="audioBtn" aria-pressed="false" title="开启或关闭潮声松风与雨声 (M)">听潮音</button>
+    <button id="quality" aria-label="切换画质" title="切换画质档位：极致 / 均衡 / 流畅">极致画质</button>
+    <button id="photoBtn" title="保存当前纯净画面 (P)">留影</button>
+    <button id="helpBtn" aria-expanded="false" title="查看快捷键与游览指南 (?)">指南</button>
+    <button id="hide" title="沉浸观景 (H)">沉浸 · H</button>
+  </div>
+</header>
+
+<section id="title" aria-live="polite">
+  <span>东海山门</span>
+  <h1>听澜剑宗</h1>
+  <p>渡听潮桥，登问道殿。</p>
+</section>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="flash" aria-hidden="true"></div>
+
+<footer>
+  <span class="hint">拖动环顾 · 滚轮拉近 · WASD 漫游</span>
+  <div class="nav-shell" id="navShell">
+    <button class="nav-arrow" id="navPrev" aria-label="向左浏览景点" hidden>‹</button>
+    <nav id="viewNav" aria-label="宗门景点视角">
+      <button data-view="0" class="active">宗门全景</button>
+      <button id="guardianBtn" aria-pressed="false" title="低掠听潮桥，绕飞结婴灵树">金翎护山</button>
+      <button data-view="12">结婴天象</button>
+      <button data-view="13">五行灵珠</button>
+      <button data-view="11">云开见日</button>
+      <button data-view="10">听潮桥</button>
+      <button data-view="1">听澜山门</button>
+      <button data-view="8">问道殿</button>
+      <button data-view="2">洗剑台</button>
+      <button data-view="3">七星阁</button>
+      <button data-view="4">云舟渡</button>
+      <button data-view="5">后山栈道</button>
+      <button data-view="6">弟子院</button>
+      <button id="yardWalk" aria-pressed="false">沿巷看院</button>
+      <button data-view="7">礁岸观潮</button>
+      <button data-view="9">双涧飞瀑</button>
+      <button data-view="kun">护山灵鲲</button>
+      <button id="tour" aria-pressed="false">缓慢巡游</button>
+    </nav>
+    <button class="nav-arrow" id="navNext" aria-label="向右浏览景点" hidden>›</button>
+  </div>
+  <button id="status" title="点击展开或收起性能面板 (I)">山海初见</button>
+</footer>
+
+<button id="restore">返回界面 · H</button>
+
+<aside id="perfPanel" hidden aria-label="实时渲染性能">
+  <div class="perf-head"><span>实时性能</span><button id="perfClose" aria-label="关闭">×</button></div>
+  <div id="perfGrid" class="perf-grid"></div>
+</aside>
+
+<div id="helpModal" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="help-card">
+    <div class="help-head">
+      <h2 id="helpTitle">听澜剑宗 · 游览指南</h2>
+      <button id="helpClose" aria-label="关闭指南">×</button>
+    </div>
+    <div class="help-grid">
+      <div><kbd>左键拖动</kbd><span>环顾山海</span></div>
+      <div><kbd>滚轮</kbd><span>拉近 / 推远</span></div>
+      <div><kbd>右键拖动</kbd><span>平移机位</span></div>
+      <div><kbd>W A S D</kbd><span>自由漫游（Q/E 升降，Shift 加速）</span></div>
+      <div><kbd>1 ~ 9 / 0</kbd><span>直达各处名胜 / 返回全景</span></div>
+      <div><kbd>T / R / V</kbd><span>切换时辰 / 烟雨细雨 / 3A映画与宋画水墨</span></div>
+      <div><kbd>C / F / G</kbd><span>电影巡礼 / 御剑巡天 / 重演或隐去结婴天象</span></div>
+      <div><kbd>点击名胜</kbd><span>轻点洗剑台、问道殿、七星阁、浮岛、旋涡或灵鲲触发共鸣</span></div>
+      <div><kbd>M</kbd><span>开关海潮、松风、双涧与细雨自然声景</span></div>
+      <div><kbd>P</kbd><span>一键拍摄纯净高清画卷（PNG）</span></div>
+      <div><kbd>Space</kbd><span>开始或暂停缓慢巡游</span></div>
+      <div><kbd>H / I / Esc</kbd><span>沉浸模式 / 性能面板 / 退出步行</span></div>
+    </div>
+  </div>
+</div>
+
+<output id="metrics" hidden></output>
+<script>window.addEventListener('error',e=>{const l=document.querySelector('#loading');if(l)l.textContent='渲染异常：'+e.message;});</script>
+</body>
+</html>

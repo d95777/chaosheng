@@ -1,10 +1,37 @@
 import {weathered} from './quay-surfaces.js';
+import {sunVector} from './painted-sky.js';
 import * as T from 'three';
 import {V,createWorld} from './world.js';
 
+const sailClock={value:0};
 const mat=(color,kind='wood')=>new T.MeshStandardMaterial({color,...weathered(kind),roughness:.89,side:T.DoubleSide});
+function sailMat(color,tint){
+    const m=new T.MeshStandardMaterial({color,...weathered('cloth'),roughness:.86,side:T.DoubleSide});
+    m.customProgramCacheKey=()=>'sail-wind-sss-'+color;
+    m.onBeforeCompile=s=>{
+        s.uniforms.sailTime=sailClock;
+        s.uniforms.sailSun={value:sunVector};
+        s.vertexShader=s.vertexShader
+            .replace('#include <common>','#include <common>\nuniform float sailTime; varying vec3 sailWorld;')
+            .replace('#include <begin_vertex>',`#include <begin_vertex>
+                // 帆布随海风轻柔鼓胀与边缘微颤
+                float billow=sin(uv.x*3.14159)*sin(uv.y*3.14159);
+                float flutter=sin(sailTime*2.6+position.y*1.4+position.z*.9)*.055+sin(sailTime*5.1+uv.x*8.)*.018;
+                transformed.x+=billow*(.16+flutter);
+                transformed.z+=billow*flutter*.55;
+                sailWorld=(modelMatrix*vec4(transformed,1.)).xyz;`);
+        s.fragmentShader=s.fragmentShader
+            .replace('#include <common>','#include <common>\nuniform vec3 sailSun; varying vec3 sailWorld;')
+            .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+                // 阳光穿透麻布帆面的暖色次表面散射（SSS）
+                vec3 sv=normalize(cameraPosition-sailWorld);
+                float trans=pow(clamp(dot(-sv,sailSun),0.,1.),2.6)*smoothstep(.04,.35,sailSun.y);
+                totalEmissiveRadiance+=diffuseColor.rgb*vec3(${tint})*(.14+.46*trans);`);
+    };
+    return m;
+}
 const tar=mat('#392e28'),elm=mat('#856346'),edge=mat('#aa8760'),reed=mat('#99845b'),cord=mat('#806c50');
-const canvas=mat('#ddc9a3','cloth'),ochre=mat('#ac7852','cloth'),ink=mat('#394f4e');
+const canvas=sailMat('#d8c49e','.55,.42,.24'),ochre=sailMat('#a9734d','.60,.36,.20'),ink=mat('#394f4e');
 // 板缝与木纹画在同一张带多级过滤的船板上，远处一个像素可覆盖多条纹理。
 function planking(hull){
     const sheet=document.createElement('canvas');sheet.width=1024;sheet.height=512;
@@ -47,7 +74,8 @@ function battenSail(b,z,h,span,furl,cloth){
     const sheet=(u,v)=>{
         const a=(u-.23)*span*(1-.26*v*v);
         const y=furl?1.92+.56*v+.46*u+.075*Math.sin(v*Math.PI*12):1.85+(h-1.3)*v+u*(.3+v*1.25)-.18*Math.sin(Math.PI*u);
-        return V(a*.87+.27*Math.sin(u*Math.PI)*Math.sin(v*Math.PI),y,z+a*.48-.22*v+.10*Math.sin(v*6*Math.PI)**2);
+        const belly=furl?.22:.52;
+        return V(a*.87+belly*Math.sin(u*Math.PI)*Math.sin(v*Math.PI),y,z+a*.48-.22*v+.12*Math.sin(v*6*Math.PI)**2+(furl?0:.18*Math.sin(u*Math.PI)*Math.sin(v*Math.PI)));
     };
     skin(b,sheet,cloth,14,30);
     for(let j=0;j<=6;j++)b.tube(trace(6,u=>sheet(u,j/6)),j===0||j===6?.057:.032,reed);
@@ -96,13 +124,65 @@ function craft(scene,kind,L,W,x,z,yaw){
         b.beam(V(1.15,1.02,-L*.5),V(1.58,-.25,-L*.73),.082,elm,.13);
     }
     for(const s of [-1,1]){const p=rim(.84,s*.85);b.beam(p,p.clone().add(V(0,.26,0)),.065,tar);}
-    b.flush();scene.add(boat);return {boat,x,z,yaw,L,cleat:rim(.84,-.85).add(V(0,.19,0))};
+    b.flush();scene.add(boat);return {boat,x,z,yaw,L,cleat:rim(.84,-.85).add(V(0,.19,0)),bowLamp:V(0,deck(.92)+1.12,L*.41)};
 }
+function haloTexture(){
+    const c=document.createElement('canvas');c.width=c.height=128;
+    const ctx=c.getContext('2d'),g=ctx.createRadialGradient(64,64,2,64,64,62);
+    g.addColorStop(0,'rgba(255,232,175,1)');
+    g.addColorStop(.32,'rgba(255,184,96,.55)');
+    g.addColorStop(1,'rgba(255,140,56,0)');
+    ctx.fillStyle=g;ctx.fillRect(0,0,128,128);
+    const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;return tex;
+}
+
+// 供外海远洋归帆舰队复用的精雕木质双桅帆船（曲面船壳、竹骨风帆、索具与带木杆船头渔灯，近看零穿帮）
+export function buildCruisingJunk(parent,scale=1.0,lampMat){
+    const s=craft(parent,'双桅商船',10.2*scale,1.38*scale,0,0,0);
+    const holder=new T.Group();
+    holder.position.copy(s.bowLamp);
+    const poleMat=new T.MeshStandardMaterial({color:'#433226',roughness:.75});
+    const pole=new T.Mesh(new T.CylinderGeometry(.024*scale,.032*scale,1.15*scale,6),poleMat);
+    pole.position.y=-.52*scale;holder.add(pole);
+    const bulb=new T.Mesh(new T.SphereGeometry(.15*scale,10,8),lampMat);
+    bulb.scale.set(1,1.3,1);holder.add(bulb);
+    const cap=new T.Mesh(new T.CylinderGeometry(.10*scale,.18*scale,.09*scale,8),poleMat);
+    cap.position.y=.20*scale;holder.add(cap);
+    const halo=new T.Sprite(new T.SpriteMaterial({map:haloTexture(),color:'#ffb864',transparent:true,opacity:.24,depthWrite:false,blending:T.AdditiveBlending}));
+    halo.scale.set(1.9*scale,1.9*scale,1);holder.add(halo);
+    s.boat.add(holder);
+    return {boat:s.boat,L:s.L,halo};
+}
+
 export function fleet(scene,post){
     const ships=[craft(scene,'双桅商船',12.4,1.65,6,47,1.27),craft(scene,'收帆货船',8.5,1.26,35.7,10.2,.04),craft(scene,'摇橹渡船',6.8,.94,41,19.7,-2.06)];
+    // 模块 C：孤舟渔火 —— 在双桅商船与收帆货船船头挂起随波摇曳的暖黄渔灯
+    const haloMap=haloTexture();
+    const lampMat=new T.MeshStandardMaterial({color:'#ffdfb0',emissive:'#ff9c42',emissiveIntensity:.65,roughness:.5});
+    const capMat=new T.MeshStandardMaterial({color:'#433226',roughness:.7});
+    const boatLamps=[];
+    for(const idx of [0,1]){
+        const ship=ships[idx];
+        const holder=new T.Group();
+        holder.position.copy(ship.bowLamp);
+        const pole=new T.Mesh(new T.CylinderGeometry(.024,.032,1.15,6),capMat);
+        pole.position.y=-.52;holder.add(pole);
+        const bulb=new T.Mesh(new T.SphereGeometry(.16,10,8),lampMat);
+        bulb.scale.set(1,1.3,1);holder.add(bulb);
+        const cap=new T.Mesh(new T.CylinderGeometry(.11,.19,.10,8),capMat);
+        cap.position.y=.21;holder.add(cap);
+        const halo=new T.Sprite(new T.SpriteMaterial({map:haloMap,color:'#ffb864',transparent:true,opacity:.22,depthWrite:false,blending:T.AdditiveBlending}));
+        halo.scale.set(1.9,1.9,1);holder.add(halo);
+        const pt=new T.PointLight('#ffaa52',0,14,1.8);
+        holder.add(pt);
+        ship.boat.add(holder);
+        boatLamps.push({halo,pt,phase:idx*2.4});
+    }
     const tied=ships[1],mesh=new T.InstancedMesh(new T.CylinderGeometry(.033,.033,1,6),cord,12);
     mesh.frustumCulled=false;scene.add(mesh);const dummy=new T.Object3D(),up=V(0,1,0);
-    return (time,swell)=>{
+    let lampStrength=0;
+    const updater=(time,swell)=>{
+        sailClock.value=time;
         for(const [i,{boat,x,z,yaw,L}] of ships.entries()){
             const a=yaw+.024*Math.sin(time*.24+i),dx=Math.sin(a),dz=Math.cos(a);
             const px=x+.21*Math.sin(time*.25+i),pz=z+.16*Math.cos(time*.22+i);
@@ -110,8 +190,17 @@ export function fleet(scene,post){
             boat.position.set(px,.17+(bow+stern)*.45,pz);
             boat.rotation.set(-Math.atan2(bow-stern,L*.62)*.78,a,Math.atan2(swell.height(px+dz,pz-dx)-swell.height(px-dz,pz+dx),2)*.64,'YXZ');
         }
+        lampMat.emissiveIntensity=.45+2.6*lampStrength;
+        for(const bl of boatLamps){
+            const fl=.92+.08*Math.sin(time*5.1+bl.phase);
+            bl.halo.material.opacity=(.12+.68*lampStrength)*fl;
+            bl.halo.scale.setScalar(1.4+1.3*lampStrength);
+            bl.pt.intensity=18*lampStrength*fl;
+        }
         const end=tied.boat.localToWorld(tied.cleat.clone()),at=t=>post.clone().lerp(end,t).add(V(0,-.45*Math.sin(t*Math.PI),0));
         for(let j=0;j<12;j++){const p=at(j/12),q=at((j+1)/12),v=q.clone().sub(p);dummy.position.copy(p).lerp(q,.5);dummy.scale.set(1,v.length(),1);dummy.quaternion.setFromUnitVectors(up,v.normalize());dummy.updateMatrix();mesh.setMatrixAt(j,dummy.matrix);}
         mesh.instanceMatrix.needsUpdate=true;
     };
+    updater.setLamp=v=>{lampStrength=Math.max(0,Math.min(1,v));};
+    return updater;
 }

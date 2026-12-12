@@ -63,11 +63,20 @@ function rearGallery(w,m,p,ground){
     const seats=[];
     for(const u of [-span*.44,0,span*.44]){
         const anchor=at(u,0,back+.14),bottom=Math.min(joist-.30,ground(anchor.x,anchor.z)-.21),pier=Math.max(bottom+.22,joist-2.50);
-        if(pier>bottom+.01)box(.58,pier-bottom,.63,m.stone,u,(bottom+pier)/2,back+.14);
+        if(pier>bottom+.01){
+            box(.58,pier-bottom,.63,m.stone,u,(bottom+pier)/2,back+.14);
+            // 青石磉墩倒角柱础，衔接石墩与木桩
+            box(.44,.16,.46,m.trim,u,pier+.06,back+.14);
+        }
         box(.24,joist-pier,.24,m.wood,u,(pier+joist)/2,back+.14);
         w.beam(at(u,Math.max(pier,joist-.92),back+.14),at(u,joist,front+.15),.09,m.wood);
         seats.push({u,low:Math.max(joist-1.5,pier+.16)});
         box(.14,2.23,.14,m.wood,u,p.y+1.30,back+.14);
+        // 檐下斜向木雀替，增强传统穿斗木构精致度
+        if(u!==0){
+            const sgn=Math.sign(u);
+            w.beam(at(u,p.y+1.96,back+.14),at(u-sgn*.42,p.y+2.28,back+.14),.044,m.wood);
+        }
     }
     for(let j=1;j<seats.length;j++){
         const a=seats[j-1],b=seats[j];

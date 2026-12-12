@@ -1,5 +1,7 @@
 import * as T from 'three';
 import {stairPoint,treadHeight} from './mountain-ascent.js';
+import {bridgeLevel} from './tide-bridge.js';
+import {lanes,station} from './hillside-lanes.js';
 import {discipleFigure} from './disciple-costume.js';
 
 const sat=x=>Math.min(1,Math.max(0,x)),ease=x=>{x=sat(x);return x*x*(3-2*x);};
@@ -120,17 +122,68 @@ function animateWalker(actor,t,lane,speed,period,seed){
 export function sectDisciples(scene){
     const actors=[0,1,2].map(discipleFigure);
     for(const [i,a] of actors.entries()){a.root.name=['青衫行山弟子','灰蓝下山弟子','殿廊值守弟子'][i];a.steps=[];scene.add(a.root);}
-    const keeper=actors[2];keeper.root.position.set(-1.90,30.51,-10.49);keeper.root.rotation.y=-.51;
-    keeper.pelvis.position.y=.915;
-    const resting=[];
-    for(let i=0;i<2;i++){
-        const x=(i?1:-1)*.10,z=i?.045:-.065,shoe=keeper.legs[i].shoe;
-        shoe.position.set(x,0,z);
-        const hip=new T.Vector3(x,.915,0),ankle=new T.Vector3(x,.087,z-.012);
-        resting.push([hip,legs(keeper,i,hip,ankle),ankle]);
-        keeper.arms[i].shoulder.rotation.z=(i?1:-1)*.10;
-        keeper.arms[i].elbow.rotation.x=i?-.57:-.82;
+    function initStanding(actor,x,y,z,yaw,armPose){
+        actor.root.position.set(x,y,z);actor.root.rotation.y=yaw;
+        actor.pelvis.position.y=.915;
+        const joints=[];
+        for(let i=0;i<2;i++){
+            const px=(i?1:-1)*.10,pz=i?.045:-.065,shoe=actor.legs[i].shoe;
+            shoe.position.set(px,0,pz);
+            const hip=new T.Vector3(px,.915,0),ankle=new T.Vector3(px,.087,pz-.012);
+            joints.push([hip,legs(actor,i,hip,ankle),ankle]);
+            actor.arms[i].shoulder.rotation.z=(i?1:-1)*(.10+(armPose==='rail'?.04:0));
+            actor.arms[i].shoulder.rotation.x=armPose==='rail'?-.34:(armPose==='talk'?(i?-.22:-.18):-.14);
+            actor.arms[i].elbow.rotation.x=armPose==='rail'?-.68:(i?-.57:-.82);
+        }
+        return joints;
     }
+    const keeper=actors[2];
+    const resting=initStanding(keeper,-1.90,30.51,-10.49,-.51,'guard');
+
+    // 手持青冥宗门长剑（供问道殿前演武弟子挥剑练势）
+    const swordBladeMat=new T.MeshStandardMaterial({color:'#cfe4e2',metalness:.72,roughness:.20,emissive:'#4e8c88',emissiveIntensity:.38});
+    const swordGoldMat=new T.MeshStandardMaterial({color:'#c8a258',metalness:.76,roughness:.30});
+    const swordGripMat=new T.MeshStandardMaterial({color:'#2c3d3f',roughness:.80});
+    const swordTasselMat=new T.MeshStandardMaterial({color:'#9e3226',roughness:.75});
+    function handSword(){
+        const g=new T.Group();
+        const grip=new T.Mesh(new T.CylinderGeometry(.014,.016,.18,7),swordGripMat);
+        grip.rotation.x=Math.PI/2;grip.position.z=-.02;
+        const guard=new T.Mesh(new T.BoxGeometry(.13,.026,.032),swordGoldMat);
+        guard.position.z=.08;
+        const blade=new T.Mesh(new T.ConeGeometry(.024,.92,4),swordBladeMat);
+        blade.rotation.x=Math.PI/2;blade.scale.set(1,.32,1);blade.position.z=.54;
+        const pommel=new T.Mesh(new T.SphereGeometry(.022,7,6),swordGoldMat);
+        pommel.position.z=-.12;
+        const tassel=new T.Mesh(new T.ConeGeometry(.016,.16,5),swordTasselMat);
+        tassel.rotation.x=-Math.PI/2;tassel.position.z=-.21;
+        g.add(grip,guard,blade,pommel,tassel);
+        g.position.set(0,-.215,.025);
+        return g;
+    }
+
+    // 听潮桥 4 位观潮/论剑弟子 + 洗剑台观阵执事 + 云舟渡码头验货弟子 + 望海台赏瀑弟子 + 问道殿演武双弟子（全城共 12 位精致活态弟子）
+    const quayEnd=station(lanes[2],lanes[2].length);
+    const standingSpecs=[
+        {variant:0,x:-8.85,y:bridgeLevel(30.2)+.01,z:30.2,yaw:.52,pose:'talk',name:'听潮桥论剑弟子甲',seed:1.3},
+        {variant:1,x:-7.62,y:bridgeLevel(31.1)+.01,z:31.1,yaw:-2.48,pose:'talk',name:'听潮桥论剑弟子乙',seed:2.7},
+        {variant:2,x:-9.58,y:bridgeLevel(41.5)+.01,z:41.5,yaw:-1.42,pose:'rail',name:'听潮桥观潮弟子',seed:4.1},
+        {variant:0,x:-6.62,y:bridgeLevel(47.2)+.01,z:47.2,yaw:1.58,pose:'rail',name:'听潮桥望舟弟子',seed:5.6},
+        {variant:2,x:-19.05,y:10.88,z:59.80,yaw:-.72,pose:'guard',name:'洗剑台观阵弟子',seed:6.8},
+        {variant:1,x:quayEnd.x+3.65,y:quayEnd.y+.01,z:quayEnd.z-1.55,yaw:1.45,pose:'talk',name:'云舟渡执事弟子',seed:8.2},
+        {variant:0,x:.42,y:19.62,z:7.12,yaw:2.28,pose:'rail',name:'望海台观瀑弟子',seed:9.4},
+        {variant:0,x:-8.75,y:30.02,z:-8.92,yaw:.32,pose:'sword',name:'问道殿演武弟子甲',seed:1.8},
+        {variant:2,x:-1.25,y:30.02,z:-8.92,yaw:-.32,pose:'sword',name:'问道殿演武弟子乙',seed:3.4}
+    ];
+    const bridgeActors=standingSpecs.map(sp=>{
+        const a=discipleFigure(sp.variant);
+        a.root.name=sp.name;
+        scene.add(a.root);
+        const joints=initStanding(a,sp.x,sp.y,sp.z,sp.yaw,sp.pose);
+        if(sp.pose==='sword')a.arms[1].elbow.add(handSword());
+        return {actor:a,joints,seed:sp.seed,pose:sp.pose};
+    });
+
     const animate=t=>{
         animateWalker(actors[0],t+5,-.80,.78,1.045,1);
         animateWalker(actors[1],t+27,.79,.75,1.025,3);
@@ -140,6 +193,28 @@ export function sectDisciples(scene){
         keeper.drape(resting,keeper.pelvis,t*.54);
         const blink=t%4.65;keeper.face.morphTargetInfluences[0]=.21+.79*(blink<.16?Math.sin(blink*Math.PI/.16):0);
         for(const eye of keeper.gaze)eye.rotation.set(.045+.035*Math.sin(t*.92),.112*Math.tanh(3*Math.sin(t*.57)),0);
+        for(const b of bridgeActors){
+            const s=b.seed,a=b.actor;
+            if(b.pose==='sword'){
+                // 问道殿前「听澜剑诀」舒缓行云演武（右臂持剑画弧、左臂剑指平衡、身形随势轻转）
+                const p=t*.68+s;
+                const turn=Math.sin(p)*.28;
+                a.pelvis.position.y=.905+.018*Math.cos(p*2.);
+                a.chest.rotation.set(.04+.03*Math.sin(p*1.5),turn,.04*Math.cos(p));
+                a.head.rotation.set(.02+.03*Math.cos(p*1.2),-turn*.45+.12*Math.sin(p*.8),0);
+                a.arms[1].shoulder.rotation.set(-.96+.42*Math.sin(p),.18*Math.cos(p),.24+.32*Math.cos(p));
+                a.arms[1].elbow.rotation.set(-.34+.20*Math.sin(p*1.5),0,.08);
+                a.arms[0].shoulder.rotation.set(-.58-.26*Math.sin(p),-.16*Math.cos(p),-.34-.24*Math.cos(p));
+                a.arms[0].elbow.rotation.set(-.52-.18*Math.cos(p*1.4),0,-.10);
+            }else{
+                a.chest.rotation.set((b.pose==='rail'?.075:.022)+.01*Math.sin(t*1.3+s),.038*Math.sin(t*.48+s),.012*Math.cos(t*.6+s));
+                a.head.rotation.set((b.pose==='rail'?.11:.035)+.02*Math.sin(t*.85+s),.19*Math.sin(t*.38+s),-.016);
+                if(b.pose==='talk')a.arms[1].shoulder.rotation.x=-.22+.055*Math.sin(t*1.1+s);
+            }
+            a.drape(b.joints,a.pelvis,t*(b.pose==='sword'?.88:.62)+s);
+            const bl=(t+s)%4.2;a.face.morphTargetInfluences[0]=.18+.82*(bl<.15?Math.sin(bl*Math.PI/.15):0);
+            for(const eye of a.gaze)eye.rotation.set(.05+.03*Math.sin(t*.8+s),.10*Math.tanh(2.5*Math.sin(t*.5+s)),0);
+        }
     };
     animate(0);return animate;
 }

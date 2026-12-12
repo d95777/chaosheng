@@ -1,3 +1,4 @@
+import {unwrapBark} from './plant-surfaces.js';
 import {geologicalGeometry,registerSurface} from './geology.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -7,26 +8,29 @@ export function noise(x,y,z=0){const f=n=>n-Math.floor(n);const hash=(a,b,c)=>f(
 export function fbm(x,y,z=0){let n=0,a=.5;for(let i=0;i<5;i++){n+=noise(x,y,z)*a;x=x*2.03+13;y=y*2.03+5;z=z*2.03+7;a*=.5;}return n;}
 export function createWorld(scene){
  const batches=new Map(),o=new T.Object3D();
- function add(g,m,p=V(),rot=V(),s=V(1,1,1)){let c=g.clone();if(!c.index){const idx=new Uint32Array(c.attributes.position.count);for(let i=0;i<idx.length;i++)idx[i]=i;c.setIndex(new T.BufferAttribute(idx,1));}o.position.copy(p);o.rotation.set(rot.x,rot.y,rot.z);o.scale.copy(s);o.updateMatrix();c.applyMatrix4(o.matrix);if(!c.attributes.uv)c.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(c.attributes.position.count*2),2));for(const k of Object.keys(c.attributes))if(!['position','normal','uv'].includes(k)&&!(k==='color'&&m.vertexColors))c.deleteAttribute(k);if(!batches.has(m))batches.set(m,[]);batches.get(m).push(c);}
+ function add(g,m,p=V(),rot=V(),s=V(1,1,1)){let c=g.clone();if(m.userData.barkUV)unwrapBark(c);if(!c.index){const idx=new Uint32Array(c.attributes.position.count);for(let i=0;i<idx.length;i++)idx[i]=i;c.setIndex(new T.BufferAttribute(idx,1));}o.position.copy(p);o.rotation.set(rot.x,rot.y,rot.z);o.scale.copy(s);o.updateMatrix();c.applyMatrix4(o.matrix);if(!c.attributes.uv)c.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(c.attributes.position.count*2),2));for(const k of Object.keys(c.attributes))if(!['position','normal','uv'].includes(k)&&!(k==='color'&&m.vertexColors))c.deleteAttribute(k);if(!batches.has(m))batches.set(m,[]);batches.get(m).push(c);}
  const box=(w,h,d,m,p,ry=0)=>add(new T.BoxGeometry(w,h,d),m,p,V(0,ry,0));
  const cyl=(r1,r2,h,m,p,n=16)=>add(new T.CylinderGeometry(r1,r2,h,n),m,p);
  function beam(a,b,r,m,r2=r){const g=new T.CylinderGeometry(r2,r,a.distanceTo(b),7);g.applyQuaternion(new T.Quaternion().setFromUnitVectors(V(0,1,0),b.clone().sub(a).normalize()));add(g,m,a.clone().add(b).multiplyScalar(.5));}
  function tube(points,r,m){add(new T.TubeGeometry(new T.CatmullRomCurve3(points),points.length*5,r,5,false),m);}
- function flush(){for(const [m,gs] of batches){const geo=mergeGeometries(gs);const mesh=new T.Mesh(geo,m);mesh.castShadow=!m.isMeshBasicMaterial;mesh.receiveShadow=true;scene.add(mesh);gs.forEach(g=>g.dispose());}batches.clear();}
+ function flush(){for(const [m,gs] of batches){const geo=mergeGeometries(gs);const mesh=new T.Mesh(geo,m);mesh.castShadow=!m.isMeshBasicMaterial;mesh.receiveShadow=true;mesh.userData.landBatch=true;scene.add(mesh);gs.forEach(g=>g.dispose());}batches.clear();}
  return {add,box,cyl,beam,tube,flush};
 }
-function texture(kind){const N=512,canvas=document.createElement('canvas');canvas.width=canvas.height=N;const ctx=canvas.getContext('2d'),img=ctx.createImageData(N,N),bump=ctx.createImageData(N,N);for(let y=0;y<N;y++)for(let x=0;x<N;x++){const u=x/N,v=y/N;const n=fbm(u*18,v*18),grain=noise(x*.8,y*.8);let c,h;
- if(kind==='stone'){const courses=v*8+.021*Math.sin(2*Math.PI*u*3)+.027*(n-.5),row=Math.floor(courses);
- const block=u*5+.48*(row%2)+.12*Math.sin(row*4.71)+.022*(n-.5);
+function texture(kind){const N=512,invN=1/N,twoPi=2*Math.PI,canvas=document.createElement('canvas');canvas.width=canvas.height=N;const ctx=canvas.getContext('2d'),img=ctx.createImageData(N,N),bump=ctx.createImageData(N,N);const id=img.data,bd=bump.data;
+for(let y=0;y<N;y++){const v=y*invN,rowOff=y*N;for(let x=0;x<N;x++){const u=x*invN;const n=fbm(u*18,v*18),grain=noise(x*.8,y*.8);let r,g,bl,h;
+ if(kind==='stone'){const courses=v*8+.021*Math.sin(twoPi*u*3)+.027*(n-.5),row=Math.floor(courses);
+ const block=u*5+.48*(row&1)+.12*Math.sin(row*4.71)+.022*(n-.5);
  const dx=Math.abs(block-Math.round(block)),dy=Math.abs(courses-Math.round(courses));
- const edge=Math.min(dx*1.6,dy),face=T.MathUtils.smoothstep(edge,.014,.068);
+ const edge=dx*1.6<dy?dx*1.6:dy,face=T.MathUtils.smoothstep(edge,.014,.068);
  const individuality=noise((Math.floor(block)+5)%5,(row+8)%8,13);
- const value=155+33*n+17*individuality+7*grain;
+ const value=155+33*n+17*individuality+7*grain,f=.79+.21*face;
  h=.42+.22*face+.13*n+.045*grain;
- c=[value+4,value+2,value-4].map(channel=>channel*(.79+.21*face));}
- else if(kind==='roof'){let seam=Math.abs(Math.sin(u*Math.PI*16));let row=v*20%1;h=.3+seam*.4+(row<.08?-.15:0)+n*.12;c=[25+n*40,91+n*56,101+n*55];if(row<.06)c=c.map(v=>v*.55);}
- else {const stripe=Math.pow(Math.abs(Math.sin(v*42+fbm(u*6,v*8)*9)),7);h=n*.65+grain*.12+stripe*.12;c=[99+n*90+stripe*15,102+n*83+stripe*12,92+n*71];}
- const i=(y*N+x)*4;for(let j=0;j<3;j++){img.data[i+j]=c[j]+(grain-.5)*14;bump.data[i+j]=Math.min(255,Math.max(0,h*255));}img.data[i+3]=bump.data[i+3]=255;}
+ r=(value+4)*f;g=(value+2)*f;bl=(value-4)*f;}
+ else if(kind==='roof'){const seam=Math.abs(Math.sin(u*Math.PI*16));const row=(v*20)%1;h=.3+seam*.4+(row<.08?-.15:0)+n*.12;const dim=row<.06?.55:1;r=(25+n*40)*dim;g=(91+n*56)*dim;bl=(101+n*55)*dim;}
+ else {const stripe=Math.pow(Math.abs(Math.sin(v*42+fbm(u*6,v*8)*9)),7);h=n*.65+grain*.12+stripe*.12;r=99+n*90+stripe*15;g=102+n*83+stripe*12;bl=92+n*71;}
+ const i=(rowOff+x)<<2,jitter=(grain-.5)*14,hb=h<=0?0:(h>=1?255:(h*255)|0);
+ id[i]=r+jitter;id[i+1]=g+jitter;id[i+2]=bl+jitter;id[i+3]=255;
+ bd[i]=bd[i+1]=bd[i+2]=hb;bd[i+3]=255;}}
  ctx.putImageData(img,0,0);const b=document.createElement('canvas');b.width=b.height=N;b.getContext('2d').putImageData(bump,0,0);const map=new T.CanvasTexture(canvas),bm=new T.CanvasTexture(b);map.colorSpace=T.SRGBColorSpace;for(const t of [map,bm]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;}return {map,bumpMap:bm};}
 export function materials(){const stone=texture('stone'),roof=texture('roof');return {
  stone:new T.MeshStandardMaterial({color:'#e2dfd3',...stone,bumpScale:.07,roughness:.88}),
@@ -64,7 +68,8 @@ export function architecture(w,m){
 }
 
 export function vegetation(w,groom){
-    const palette=['#b9c899','#a6c197','#d2cc92','#dbd294','#edaa69','#e8bb75'].map(c=>new T.Color(c));
+    // 沉稳青绿山水树冠色板：松石青、苍苔绿与温润赭黄点缀
+    const palette=['#8ea882','#7a9d82','#adb07f','#baa878','#cf915d','#cfa66d'].map(c=>new T.Color(c));
     function tree(x,y,z,size=1,type=0){
         const h=size*R(3,5),top=V(x+size*.25,y+h,z);
         const curve=new T.CatmullRomCurve3([V(x,y,z),V(x-size*.1,y+h*.28,z+size*.17),V(x+size*.21,y+h*.63,z-size*.09),top]);

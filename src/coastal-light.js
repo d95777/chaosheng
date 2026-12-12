@@ -1,5 +1,6 @@
 import * as T from 'three';
-import {skySampling,cloudOpeningGLSL} from './painted-sky.js';
+import {skySampling} from './painted-sky.js';
+import {cloudOpeningGLSL} from './cloud-window.js';
 
 // 从与相机相同的天空采样镜面和漫反射环境。下半球保留海岸反射的暗部。
 export function coastalEnvironment(renderer, panorama){
@@ -26,24 +27,15 @@ export function coastalEnvironment(renderer, panorama){
 }
 
 // 天空贴图的透明通道保存沿太阳方向透过云层的比例。石材、瓦面和木作共用同一片云影。
-export function cloudShadows(scene,panorama,sun,clock){
+export function cloudShadows(scene,aperture,sun){
     const source=T.ShaderChunk.lights_fragment_begin;
     const light='getDirectionalLightInfo( directionalLight, directLight );';
     const lights=source.replace(light,light+`
         #if UNROLLED_LOOP_INDEX == 0
         {
             vec3 surfaceWorld=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
-            vec2 directionXZ=coastSun.xz/coastSun.y;
-            vec2 projected=surfaceWorld.xz-surfaceWorld.y*directionXZ;
-            vec2 drift=vec2(.17*sin(cloudClock*.011),.12*sin(cloudClock*.014+.6));
-            vec3 cloudRay=normalize(vec3(directionXZ.x+projected.x*.014+drift.x,1.,
-                directionXZ.y+projected.y*.014+drift.y));
-            vec2 cloudUV=vec2(.5+atan(cloudRay.z,cloudRay.x)/6.2831853,
-                (asin(cloudRay.y)+.2)/1.771);
-            float passage=texture2D(coastSky,cloudUV).a;
-            // 低空残云的边缘投影穿过山脊与山门，移动时沿同一太阳方向越过不同高度的屋面。
-            float opening=cloudOpening(surfaceWorld,coastSun,cloudClock);
-            directLight.color*=mix(.42,1.20,opening)*mix(.75,1.06,smoothstep(.13,.91,passage));
+            float opening=cloudOpening(surfaceWorld,coastSun);
+            directLight.color*=mix(.17,1.69,opening);
         }
         #endif
     `);
@@ -58,10 +50,10 @@ export function cloudShadows(scene,panorama,sun,clock){
         mat.customProgramCacheKey=()=>key+'-coast-cloud';
         mat.onBeforeCompile=function(shader,renderer){
             previous.call(this,shader,renderer);
-            shader.uniforms.coastSky={value:panorama};shader.uniforms.coastSun={value:sun};
-            shader.uniforms.cloudClock=clock;
+            shader.uniforms.coastAperture={value:aperture};
+            shader.uniforms.coastSun={value:sun};
             shader.fragmentShader=shader.fragmentShader
-                .replace('#include <common>','#include <common>\nuniform sampler2D coastSky; uniform vec3 coastSun; uniform float cloudClock;\n'+cloudOpeningGLSL)
+                .replace('#include <common>','#include <common>\nuniform vec3 coastSun;\n'+cloudOpeningGLSL)
                 .replace('#include <lights_fragment_begin>',lights);
         };
         mat.needsUpdate=true;

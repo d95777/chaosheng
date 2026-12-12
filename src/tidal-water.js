@@ -95,7 +95,7 @@ function coastalDepth(scene, rock){
 export function dressWater(water,scene,rock,sun){
     const mat=water.material,spectrum=seaSpectrum(),coast=coastalDepth(scene,rock);
     const foam=coastalFoam(coast.texture),contact=new T.Vector3();
-    Object.assign(mat.uniforms,{foamFilm:{value:bubbleFilm()},foamHistory:foam.output,time:{value:0},tideDepth:{value:coast.texture},sunDirection:{value:sun},
+    Object.assign(mat.uniforms,{foamFilm:{value:bubbleFilm()},foamHistory:foam.output,time:{value:0},tideDepth:{value:coast.texture},sunDirection:{value:sun},seaDaylight:{value:1},seaRain:{value:0},
         longSea:{value:spectrum.long.texture},shortSea:{value:spectrum.short.texture},longRange:{value:spectrum.long.heightRange}});
     mat.vertexShader=waterVertex;mat.fragmentShader=waterFragment;
     function height(x,z){

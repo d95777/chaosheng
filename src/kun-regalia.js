@@ -3,7 +3,7 @@ import {V} from './world.js';
 
 const tau=2*Math.PI;
 const teal=new T.Color('#174f58'),jade=new T.Color('#489d99'),night=new T.Color('#203e56'),
-    pearl=new T.Color('#c5c5a0'),horn=new T.Color('#b99662'),ivory=new T.Color('#ead7a0'),ochre=new T.Color('#856140');
+    pearl=new T.Color('#c5c5a0'),horn=new T.Color('#d09a43'),ivory=new T.Color('#ffe4a6'),ochre=new T.Color('#856140');
 function grid(world,material,rows,cols,sample){
     const pos=[],colors=[],uv=[],idx=[];
     for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
@@ -14,74 +14,18 @@ function grid(world,material,rows,cols,sample){
     g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     g.setIndex(idx);g.computeVertexNormals();world.add(g,material);g.dispose();
 }
-// 同一段角床属于头部网格；角鞘从额脊抬起后的截面继续生长。
-export function raiseHornBed(x,a,p){
-    if(x<10.8||x>17.1)return p;
-    const side=Math.cos(a)>0?1:-1,latitude=side>0?Math.atan2(Math.sin(a),Math.cos(a)):Math.atan2(Math.sin(a),-Math.cos(a));
-    const dx=x-13.52,sy=(latitude-.83+.025*dx)/.343;
-    const wx=dx-.37*sy,sx=wx/(wx>0?3.18:2.28),r=Math.hypot(sx,sy);
-    if(r>=1)return p;
-    const t=(1-r)/.42;
-    const rise=t<=1?.38*t*t:.38+.45*(1-Math.exp(-1.8*(t-1)));
-    p.y+=Math.sin(latitude)*rise;p.z+=side*Math.cos(latitude)*rise;
-    return p;
-}
 export function sculptKun(w,swimming,flank){
-    const make=(roughness,specularIntensity,tissue)=>swimming(new T.MeshPhysicalMaterial({
-        vertexColors:true,side:T.DoubleSide,roughness,specularIntensity,ior:1.39}),null,false,tissue);
-    const ivoryMat=make(.79,.32,'horn'),membrane=make(.89,.16,'fin'),scaleMat=make(.94,.18,'hide');
-    const crown=make(.78,.36,'horn');crown.name='额骨金角';
-    function spine(points,radius,flatten=1,pale=true,isHorn=false){
+    const make=(roughness,metalness,iridescence)=>swimming(new T.MeshPhysicalMaterial({vertexColors:true,side:T.DoubleSide,
+        roughness,metalness,iridescence,specularIntensity:.27,ior:1.37}),null,false,iridescence>.1?'fin':'horn');
+    const ivoryMat=make(.75,.2,.03),membrane=make(.85,.06,.14),scaleMat=make(.78,.14,.12);
+    function spine(points,radius,flatten=1,pale=true){
         const curve=new T.CatmullRomCurve3(points),n=56,frames=curve.computeFrenetFrames(n,false);
-        grid(w,isHorn?crown:ivoryMat,n,26,(t,v)=>{
+        grid(w,ivoryMat,n,18,(t,v)=>{
             const j=Math.round(t*n),a=tau*v,r=(.014+radius*(1-t)**.77)*(1+.072*Math.sin(t*82-.8*Math.cos(a))*(1-t));
             const p=curve.getPointAt(t).addScaledVector(frames.normals[j],r*flatten*Math.cos(a)).addScaledVector(frames.binormals[j],r*Math.sin(a));
             const c=(pale?horn:teal).clone().lerp(pale?ivory:pearl,.12+.75*t);
             c.multiplyScalar(.87+.13*Math.sin(a*7+.58*t)+.10*Math.sin(t*82)*(1-t));
             return [p,c];
-        });
-    }
-    // 每条经线由头皮上的额脊出发，沿同一曲面转入角鞘。足部没有封口或套环。
-    function foreheadHorn(side){
-        const skull=(x,a)=>flank(x,side>0?a:Math.PI-a,true);
-        const at=(x,y,z)=>V(x,y,side*z);
-        const path=new T.CatmullRomCurve3([at(11.65,5.92,4.92),at(9.5,6.82,5.27),at(7,8.08,5.57),at(5.3,9.94,5.56)]);
-        const axis=path.getTangentAt(0),center=skull(13.52,.83);
-        const turn=new T.Quaternion(),base=.86;
-        const foot=(a,r)=>{
-            const c=Math.cos(a),s=Math.sin(a);
-            const dx=r*(c*(c>0?3.18:2.28)+.37*s);
-            return skull(13.52+dx,.83+r*.343*s-.025*dx);
-        };
-        function bed(a,t){
-            const r=1-.42*t;
-            const p=foot(a,r),latitude=.83+r*.343*Math.sin(a)-.025*(p.x-13.52);
-            const height=.38*t*t-.019;
-            p.y+=Math.sin(latitude)*height;p.z+=side*Math.cos(latitude)*height;
-            return p;
-        }
-        grid(w,crown,96,80,(along,v)=>{
-            const t=.17+.83*along;
-            const a=tau*v,outer=foot(a,1),radial=outer.clone().sub(center);
-            radial.addScaledVector(axis,-radial.dot(axis)).normalize();
-            const groove=Math.cos(9*a+.60*Math.sin(3*a))+.42*Math.cos(17*a-1.4);
-            const ring=(u)=>{
-                const tangent=path.getTangentAt(u);
-                const n=radial.clone().applyQuaternion(turn.setFromUnitVectors(axis,tangent));
-                const radius=(.004+base*(1-u)**.79)*(1+.042*groove*(1-u));
-                return path.getPointAt(u).addScaledVector(n,radius);
-            };
-            let p;
-            if(t<.47){
-                const u=(t-.17)/.30,A=1-u,end=ring(0),endTangent=ring(.012).sub(end).normalize();
-                const first=bed(a,1),inward=first.clone().sub(bed(a,.99)).multiplyScalar(45);
-                const c1=first.clone().add(inward),c2=end.clone().addScaledVector(endTangent,-1.02);
-                p=first.multiplyScalar(A**3).addScaledVector(c1,3*A*A*u)
-                    .addScaledVector(c2,3*A*u*u).addScaledVector(end,u**3);
-            }else p=ring((t-.47)/.53);
-            const pigment=teal.clone().lerp(ochre,T.MathUtils.smoothstep(t+.055*Math.sin(a*3),.17,.56))
-                .lerp(ivory,.62*T.MathUtils.smoothstep(t,.42,1)).multiplyScalar(.96+.035*groove);
-            return [p,pigment];
         });
     }
     // 鳍条和两侧的鳍膜共用相同的弧线，扇面在每两根骨条之间内收。
@@ -94,18 +38,19 @@ export function sculptKun(w,swimming,flank){
                 const p=a.lerp(b,u);p.y+=.28*valley*Math.sin(t*Math.PI)+.13*Math.sin(u*18+t*4)*valley*t;
                 const r=Math.min(u,1-u),ribs=Math.exp(-r*25)+.22*Math.pow(.5+.5*Math.cos(24*Math.PI*u+.4*Math.sin(t*8)),6);
                 const c=night.clone().lerp(tint,.30+.48*t).lerp(jade,.19*Math.sin(Math.PI*t));
-                c.lerp(pearl,Math.min(.72,ribs*.31+.17*Math.max(0,(t-.91)/.09)));
+                c.lerp(pearl,Math.min(.72,ribs*.65+.36*Math.max(0,(t-.91)/.09)));
                 return [p,c];
             });
         }
         rays.forEach((ray,i)=>spine(ray,i===0?.19:.105,.82,false));
     }
-    const gillShade=new T.Color('#3c504f'),gillLight=new T.Color('#70817a');
     for(const s of [-1,1]){
         const curve=coords=>coords.map(([x,y,z])=>V(x,y,z*s));
-        foreheadHorn(s);
-        spine(curve([[11.61,5.89,4.88],[11.40,6.83,4.98],[11.68,7.90,4.77],[11.20,8.75,4.59]]),.39,.84,true,true);
-        spine(curve([[9.59,6.81,5.25],[8.16,6.99,5.93],[6.03,7.28,7.02],[4.94,8.27,7.32]]),.40,.82,true,true);
+        // 从眼眶上缘向后生长的分叉骨冠。根部在鳃盖内，中央保留呼吸孔。
+        spine(curve([[15.7,2.38,3.36],[13.6,4.45,3.84],[11.1,6.73,4.61],[7.3,8.48,5.42],[4.0,10.36,5.88],[2.8,12.20,5.46]]),1.04,.83);
+        spine(curve([[11.5,6.38,4.55],[10.8,7.96,4.95],[10.87,9.75,4.52],[9.82,11.29,4.50]]),.49,.84);
+        spine(curve([[7.8,8.22,5.34],[5.86,8.41,6.83],[3.26,9.09,8.04],[1.87,10.35,8.13]]),.45,.78);
+        spine(curve([[13.5,4.38,3.8],[13.6,5.59,4.44],[14.39,6.62,4.47],[14.26,7.64,4.12]]),.39,.82);
         // 三层鳃盖以实际体表为底，后缘向外翻起。色带沿每片鳃盖的唇缘走向。
         for(let j=0;j<3;j++){
             grid(w,scaleMat,30,30,(v,u)=>{
@@ -114,7 +59,7 @@ export function sculptKun(w,swimming,flank){
                 const a=-.17+v*(1.25-.08*j);
                 const p=flank(x,s>0?a:Math.PI-a),lift=.07+.17*bulge+.53*u*u*bulge-.28*(1-u)**2;
                 p.z+=s*lift*Math.cos(a);p.y+=lift*Math.sin(a);
-                const c=gillShade.clone().lerp(gillLight,.13+.48*v).lerp(ochre,(.35+.11*bulge)*T.MathUtils.smoothstep(u,.78,1.));
+                const c=teal.clone().lerp(jade,.2+.43*v).lerp(horn,.86*T.MathUtils.smoothstep(u,.90,.985));
                 return [p,c];
             });
         }
@@ -133,7 +78,13 @@ export function sculptKun(w,swimming,flank){
                 return [p,col];
             });
         }
-        // 面颊的外轮廓由鬃束构成，胸鳍从其后的肩部伸出。
+        const beard=curve([[18.3,.0,3.52],[16.3,-1.12,5.15],[13.6,-1.78,7.25],[8.3,-1.65,8.3],[3.2,-.74,9.75],[-2.5,1.4,10.35]]);
+        spine(beard,.28,.76);
+        fan([
+            curve([[10.4,.25,5.11],[7.8,1.1,6.35],[3.6,2.6,7.11],[.3,4.55,7.65]]),
+            curve([[10.8,-.15,5.14],[8.1,-.35,6.25],[3.3,.66,7.48],[-1.6,1.85,8.15]]),
+            curve([[11.3,-.63,5.02],[9.38,-1.02,6.11],[5.6,-1.24,7.18],[1.4,-1.36,7.9]])
+        ],.22,jade);
         // 尾柄展开成多叶长尾，在原有承重尾鳍后方形成第二层扇面。
         fan([
             curve([[-24,.85,1.1],[-26.4,1.55,5.8],[-30.4,1.85,11.4],[-34.2,1.90,16.3],[-38.6,3.15,19.6]]),
@@ -143,7 +94,7 @@ export function sculptKun(w,swimming,flank){
         ],.27,jade);
     }
     // 背帆的三道高峰依次降低，形成一条连续的脊线。
-    for(const [x,height,length] of [[.3,3.38,8.6],[-6.8,2.58,6.8],[-12.5,1.58,4.7]]){
+    for(const [x,height,length] of [[6.6,5.7,7.2],[-1.1,4.35,6.9],[-8.4,3.05,5.7]]){
         const rays=[];
         for(let j=0;j<5;j++){
             const u=j/4,bx=x-length*u,base=flank(bx,Math.PI*.5),h=height*(1-.82*u);

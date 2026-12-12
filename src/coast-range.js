@@ -25,7 +25,9 @@ function seaWindow(world,material,groom){
         const rebate=(1-smooth(.13,1.56,Math.abs(bedding-26.65)))*smooth(2.6,6.5,offset)*2.6;
         const broken=Math.min(block+rebate,cantilever);
         const hole=Math.hypot((u+3.7-.16*y+.14*w)/8.7,(y-13.7-.14*u)/12.8);
-        return Math.max(broken,(1-hole)*8.5)+fracture;
+        // 海蚀拱门拱腹顶部雕刻自然悬垂钟乳岩牙与错落崩岩
+        const archTooth=Math.exp(-((u+3.2)**2/10.5+(y-24.2)**2/9.0))*2.45*(.55+.45*Math.sin(u*1.75+w*1.3));
+        return Math.max(broken,(1-hole)*8.5-archTooth)+fracture;
     }
     const point=i=>[ox+(i%sy)*step,oy+(Math.floor(i/sy)%(ny+1))*step,oz+Math.floor(i/sz)*step];
     for(let i=0;i<values.length;i++)values[i]=sdf(...point(i));
@@ -104,7 +106,50 @@ function distantRanges(scene){
             const red=.36+.12*warm,green=.43+.034*warm,blue=.52-.045*warm;
             attr.setXYZ(k,attr.getX(k)*lighting*(1-air)+red*air,attr.getY(k)*lighting*(1-air)+green*air,attr.getZ(k)*lighting*(1-air)+blue*air);
         }
-        scene.add(new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,fog:false})));
+        // 远山烟波着色器：山脚渐隐融入海雾 + 距离空气透视 + 太阳/月光方向山脊逆光轮廓
+        const rangeMat=new T.ShaderMaterial({
+            side:T.DoubleSide,
+            uniforms:{
+                uTint:{value:new T.Color('#ffffff')},
+                uMist:{value:new T.Color('#9bb8c9')},
+                uRim:{value:new T.Color('#ffdcb0')},
+                uSun:{value:sunVector},
+                uRing:{value:radius}
+            },
+            vertexShader:`
+                attribute vec3 color;
+                varying vec3 vColor,vWorld,vNormal;
+                void main(){
+                    vColor=color;
+                    vec4 wp=modelMatrix*vec4(position,1.);
+                    vWorld=wp.xyz;
+                    vNormal=normalize(mat3(modelMatrix)*normal);
+                    gl_Position=projectionMatrix*viewMatrix*wp;
+                }`,
+            fragmentShader:`
+                uniform vec3 uTint,uMist,uRim,uSun;
+                uniform float uRing;
+                varying vec3 vColor,vWorld,vNormal;
+                void main(){
+                    vec3 viewDir=normalize(vWorld-cameraPosition);
+                    // 山体受光与国风淡墨色阶
+                    float sunSide=clamp(dot(normalize(vNormal),uSun)*.5+.5,0.,1.);
+                    vec3 col=vColor*uTint*(.84+.24*sunSide);
+                    // 越靠近远环越淡雅，呈现水墨三远层次
+                    float farFade=smoothstep(230.,540.,uRing);
+                    col=mix(col,uMist,farFade*.42);
+                    // 山脚烟波融底：低处平滑隐没在海雾之中
+                    float baseMist=1.-smoothstep(-2.,34.+farFade*16.,vWorld.y);
+                    col=mix(col,uMist,baseMist*.86);
+                    // 逆光山脊边缘暖金/银白空气散射光
+                    float toward=pow(max(0.,dot(viewDir,uSun)),5.5);
+                    float ridge=smoothstep(12.,58.,vWorld.y)*(1.-abs(vNormal.y)*.45);
+                    col+=uRim*toward*ridge*(.22+.32*farFade);
+                    gl_FragColor=vec4(col,1.);
+                }`
+        });
+        rangeMat.userData.distantRange=true;
+        scene.add(new T.Mesh(g,rangeMat));
     }
 }
 function pines(world,mat,groom){
@@ -122,4 +167,46 @@ function pines(world,mat,groom){
         groom.add('pine',x,h-.1,z,size,yaw,tint.clone().lerp(light,rand()*.47));count++;
     }
 }
-export function shapeCoast(scene,world,mat,groom){seaWindow(world,mat.rock,groom);distantRanges(scene);pines(world,mat,groom);}
+// 程序化斧劈棱角乱石：用于双涧飞瀑源头/岩棚压水乱石与海湾水线崩落礁块
+function craggyBoulders(world,material){
+    const base=new T.IcosahedronGeometry(1,2);
+    const items=[
+        // 东峰上涧瀑口左右压水乱石与条石壁野逸挑石（破除笔直砌墙出水感）
+        [34.1,45.3,-30.3,1.55,1.25,1.35,.2,.4,.1,11],
+        [36.7,45.2,-30.2,1.65,1.35,1.40,-.1,1.1,.2,17],
+        [34.4,43.1,-29.2,1.40,1.15,1.20,.15,2.0,-.1,23],
+        [37.0,42.8,-29.0,1.45,1.20,1.25,-.2,2.7,.1,29],
+        [33.6,39.2,-27.4,1.75,1.45,1.40,.1,1.3,-.2,73],
+        [33.9,34.5,-25.2,1.65,1.35,1.35,-.15,.7,.15,79],
+        [34.3,28.8,-22.9,1.80,1.40,1.50,.2,2.2,-.1,83],
+        // 东峰中段分流岩棚错落崩石
+        [34.8,20.3,-20.1,1.85,1.30,1.65,.1,.8,-.15,31],
+        [39.0,20.5,-19.8,1.70,1.35,1.50,-.15,1.9,.1,37],
+        [37.3,19.4,-18.3,1.25,.95,1.15,.2,2.4,.2,41],
+        // 海湾小岛周边与近岸水线崩落棱角礁块（避开航道与云舟渡机位视线）
+        [24.2,.15,27.5,2.2,1.4,1.9,.1,.5,-.1,43],
+        [28.5,-.15,38.4,2.6,1.65,2.1,-.1,1.4,.15,47],
+        [42.8,.05,34.8,2.1,1.35,1.8,.15,2.1,-.1,53],
+        [-28.5,.10,36.2,2.4,1.5,1.9,-.1,.9,.2,59],
+        [-38.8,.25,47.5,2.3,1.6,2.0,.2,1.8,-.15,61],
+        [-26.2,.15,48.5,1.9,1.25,1.7,-.15,2.9,.1,67],
+        [15.8,.10,33.5,1.85,1.15,1.6,.1,3.5,-.1,71]
+    ];
+    for(const [x,y,z,sx,sy,sz,rx,ry,rz,seed] of items){
+        const g=base.clone(),p=g.attributes.position;
+        for(let i=0;i<p.count;i++){
+            let vx=p.getX(i),vy=p.getY(i),vz=p.getZ(i);
+            const r1=1-Math.abs(2*noise(vx*1.8+seed,vy*1.8+seed,vz*1.8)-1);
+            const r2=noise(vx*3.6+seed,vy*2.8,vz*3.6+seed)-.5;
+            const k=.74+.36*r1+.18*r2;
+            // 顶部略削平、侧面强化折棱
+            vx*=k;vy=vy>0?vy*k*.86:vy*k;vz*=k;
+            p.setXYZ(i,vx,vy,vz);
+        }
+        g.computeVertexNormals();
+        world.add(g,material,new T.Vector3(x,y,z),new T.Vector3(rx,ry,rz),new T.Vector3(sx,sy,sz));
+        g.dispose();
+    }
+    base.dispose();
+}
+export function shapeCoast(scene,world,mat,groom){seaWindow(world,mat.rock,groom);craggyBoulders(world,mat.rock);distantRanges(scene);pines(world,mat,groom);}

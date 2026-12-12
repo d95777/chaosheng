@@ -1,4 +1,5 @@
 import {rainStone} from './rain-stone.js';
+import {causticsState,causticsGLSL} from './water-caustics.js';
 import * as T from 'three';
 import {V} from './world.js';
 
@@ -47,15 +48,36 @@ function eye(z,u,offset=0){
 }
 function palette(m){
     const ash=m.stone.clone();ash.color.set('#99a7a5');ash.bumpScale=.08;
-    // 砌体近水逐渐吸湿；斑驳边缘沿石面变化，侧视仍可读出拱脚。
+    // 砌体近水逐渐吸湿、拱脚与两岸交界处长出自然青苔与风化暗渍，并在主拱腹投射水面波光焦散。
     ash.onBeforeCompile=shader=>{
-        shader.vertexShader='varying vec3 bridgePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbridgePoint=position;');
-        shader.fragmentShader='varying vec3 bridgePoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+        shader.uniforms.uCausticTime=causticsState.time;
+        shader.uniforms.uCausticDay=causticsState.day;
+        shader.uniforms.uCausticDusk=causticsState.dusk;
+        shader.vertexShader='varying vec3 bridgePoint; varying vec3 bridgeNorm;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbridgePoint=(modelMatrix*vec4(position,1.)).xyz;\nbridgeNorm=normalize(mat3(modelMatrix)*normal);');
+        shader.fragmentShader=`varying vec3 bridgePoint; varying vec3 bridgeNorm;
+        ${causticsGLSL}
+        float ashHash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+        float ashNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ashHash(i),ashHash(i+vec2(1,0)),f.x),mix(ashHash(i+vec2(0,1)),ashHash(i+1.),f.x),f.y);}
+        `+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+          float nMacro=ashNoise(bridgePoint.zy*.42+bridgePoint.x*.17);
+          float nFine=ashNoise(bridgePoint.zy*2.3+nMacro*1.8);
+          // 破除条石均匀排布感：加入宏观岁月斑驳与雨痕
+          diffuseColor.rgb*=.86+.22*nMacro+.09*(nFine-.5);
           float stain=sin(bridgePoint.z*3.8+sin(bridgePoint.x*1.9))*.16+sin(bridgePoint.z*.87)*.20;
           float seam=.5+.5*sin(bridgePoint.z*1.81+sin(bridgePoint.z*2.7)*.7);
-          float streak=smoothstep(.58,.94,seam)*(1.-smoothstep(8.,12.,bridgePoint.y+stain));
-          float wet=max(1.-smoothstep(.48,2.5,bridgePoint.y+stain),.37*streak);
-          diffuseColor.rgb*=mix(vec3(1.),vec3(.45,.54,.48),wet);`);
+          float streak=smoothstep(.54,.94,seam)*(1.-smoothstep(7.5,12.2,bridgePoint.y+stain));
+          float wet=max(1.-smoothstep(.48,3.1,bridgePoint.y+stain+nMacro*.8),.40*streak);
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.42,.52,.47),wet);
+          // 桥台接岸两端（z<30 或 z>46）及近水拱脚自然生出苍苔与接触暗化
+          float abutment=max(1.-smoothstep(26.5,32.5,bridgePoint.z),smoothstep(43.5,49.8,bridgePoint.z));
+          float mossBand=smoothstep(.44,.76,nMacro*.65+nFine*.35)*(abutment*(1.-smoothstep(4.,10.8,bridgePoint.y))+.75*(1.-smoothstep(1.2,5.6,bridgePoint.y)));
+          vec3 mossCol=mix(vec3(.13,.21,.12),vec3(.23,.30,.17),nFine);
+          diffuseColor.rgb=mix(diffuseColor.rgb,mossCol,clamp(mossBand*.68,0.,.68));
+          // 拱顶檐下与桥基接触微暗化，增强石桥厚重感
+          float rootAO=1.-.22*abutment*(1.-smoothstep(2.,9.,bridgePoint.y));
+          diffuseColor.rgb*=rootAO;`)
+        .replace('#include <opaque_fragment>',`outgoingLight+=waterCausticBounce(bridgePoint,normalize(bridgeNorm),11.4,.54)*diffuseColor.rgb;
+          #include <opaque_fragment>`);
     };
     const hewn=['#8a9694','#aeb5ad','#899895','#a3aba7','#98a49e'].map(color=>{
         const stone=new T.MeshStandardMaterial({color,roughness:.86});

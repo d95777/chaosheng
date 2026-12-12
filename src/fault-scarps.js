@@ -13,6 +13,10 @@ function plate(points,zTop,dipX,dipZ,foot,depth,seed){
     return {edges,cx,cz,minX,maxX,minZ,maxZ,zTop,dipX,dipZ,foot,depth,seed};
 }
 const beds=[
+    plate([[-102,-24],[-97,-34],[-90,-32],[-86,-26],[-88,-19],[-94,-17]],70,-.74,-.53,9,12,12),
+    plate([[-82,-15],[-76,-19],[-72,-16],[-74,-9],[-81,-5],[-88,-8]],49,-.36,-.94,7.6,16,13),
+    plate([[47,-48],[55,-46],[59,-40],[53,-35],[50,-32],[46,-38]],46,-.78,-.43,8,15,14),
+    plate([[55,-28],[66,-32],[72,-28],[70,-24],[67,-21],[60,-22]],29,-.74,-.54,7,13,15),
     // 西部抬升岩盘的倾斜长顶、跌落的前盘与断开的副壁。
     plate([[-102,-35],[-85,-43],[-70,-38],[-66,-32],[-55,-29],[-49,-20],[-59,-16],[-63,-11],[-74,-12],[-83,-17],[-96,-18]],53,-.57,-.43,19,21,1),
     plate([[-86,-25],[-74,-29],[-67,-24],[-61,-24],[-57,-19],[-62,-18],[-68,-14],[-77,-17],[-85,-17]],64,-.69,-.42,8,26,2),
@@ -79,6 +83,40 @@ export function faultHeight(x,z){
         const shoulder=smooth(-82.3,-81.1,strike)*(1-smooth(-77.4,-73.7,strike));
         const uprift=4.8*shoulder+3.5*smooth(-75.8,-75.0,strike)*(1-smooth(-72.1,-70.0,strike));
         result+=envelope*(uprift-notch+1.55*(noise(x*.30,z*.18,46)-.5));
+    }
+    // 崖背的抬升在山道和观星台之前衰减为零，潮沟底部保持原标高。
+    if(result>8 && (x<-51 || x>42)){
+        const west=x<0, a=west?x+.29*z:x-.18*z;
+        const mask=smooth(8,40,result)*(west?smooth(-106,-87,x)*(1-smooth(-63,-51,x))*smooth(-48,-26,z)*(1-smooth(-7,6,z)):
+            smooth(42,51,x)*(1-smooth(60,72,x))*smooth(-67,-54,z)*(1-smooth(-42,-32,z)));
+        const tooth=(c,w)=>Math.exp(-(((a-c)/w)**2));
+        const relief=west?10*tooth(-88,5.8)-7*tooth(-80,1.9)+5*tooth(-71,3.6)-4*tooth(-67,1.6):
+            10*tooth(63,5)-4*tooth(58,1.9)+4*tooth(53,2);
+        result+=mask*(relief+3.8*(noise(a*.45,z*.21,18)-.5));
+    }
+    // 在旧地层的迎海面做长短不一的冲刷沟和斜向岩槛。避开观星塔与主涧。
+    if(result>1&&(x<-51||x>45)){
+        const w=x<0,slope=smooth(1,11,result)*(w?smooth(-111,-93,x)*(1-smooth(-62,-51,x))*smooth(-49,-33,z)*(1-smooth(2,14,z)):
+            smooth(45,53,x)*(1-smooth(66,77,x))*smooth(-62,-44,z)*(1-smooth(-18,-7,z)));
+        if(slope>0){
+            const u=x+(w?.29:-.37)*z+4.1*(noise(x*.084,z*.106,50)-.5);
+            const k=noise(u*.182,z*.049,38),f=noise(u*.57,z*.12,18);
+            const chasm=1-smooth(.012,.125,Math.abs(k-.48));
+            const level=result+.21*u+3.8*noise(x*.11,z*.104,6);
+            const ledge=level/8.4-Math.floor(level/8.4);
+            const lip=4.8*(smooth(.17,.81,ledge)-ledge);
+            result+=slope*(lip+4.7*(k-.49)+2.5*(f-.5)-chasm*(2.+4.*f));
+        }
+    }
+    // 西脊的风口切穿旧顶，左右两块上盘在风口之前分岔。
+    if(x< -54 && result>24){
+        const cleft=x+.31*(z+16)+80+1.25*noise(x*.13,z*.21,13);
+        const deep=smooth(-47,-32,z)*(1-smooth(-9,3,z));
+        result-=deep*smooth(24,53,result)*(13+19*(1-smooth(1.4,6.7,Math.abs(cleft))));
+    }
+    if(x>44&&z>-32&&z<-7){
+        const bay=1-smooth(.62,1.18,Math.hypot((x-57)/9.4,(z+14)/9.6));
+        result+=(Math.min(-2.1,result)-result)*bay;
     }
     return result;
 }

@@ -42,16 +42,6 @@ export function buildHarbor(scene,w,m){
         w.box(2.25,.84,.68,m.wood,at(0,.46,.31),angle);
         for(let i=0;i<6;i++){const p=at(-.87+i*.34,.99,.37);w.add(new T.SphereGeometry(.155,10,8),i%3?m.bronze:m.glass,p);}
     }
-    // 桥面人物取真实身高，衣袍下摆、肩部和头部有独立轮廓。
-    const robes=['#71383b','#455961','#526359'].map(color=>new T.MeshStandardMaterial({color}));
-    for(const [x,z,a,k] of [[-8.8,30,.3,0],[-7.6,31,2.3,1],[-9.2,42,.9,2],[-7,48,2.7,0]]){
-        const y=bridgeLevel(z),coat=robes[k];
-        w.cyl(.16,.26,.91,coat,V(x,y+.48,z),9);
-        w.add(new T.SphereGeometry(.23,12,8),coat,V(x,y+1.08,z),V(),V(1,1.44,.76));
-        w.add(new T.SphereGeometry(.148,12,8),m.wood,V(x,y+1.52,z));
-        w.add(new T.SphereGeometry(.095,9,7),m.dark,V(x,y+1.70,z-.04));
-        w.cyl(.155,.173,.085,m.bronze,V(x,y+.91,z),12);
-        for(const side of [-1,1])w.beam(V(x+side*.18,y+1.23,z),V(x+side*.24,y+.83,z+.1*Math.sin(a)),.071,coat,.054);
-    }
+    // 听潮桥面 4 位观潮/交谈弟子改由 sect-disciples.js 复用精致 MakeHuman hm08 人模生成，消除简模棋子穿帮。
     return fleet(scene,stoneLanding(w,m));
 }

@@ -1,3 +1,4 @@
+import {cloudOpeningGLSL} from './cloud-window.js';
 import {tidalField} from './bay-swell.js';
 import {skySampling} from './painted-sky.js';
 
@@ -26,9 +27,9 @@ void main(){
     vUv=textureMatrix*vec4(local,1.);
     gl_Position=projectionMatrix*modelViewMatrix*vec4(local,1.);screenClip=gl_Position;
 }`;
-export const waterFragment=skySampling+sharedSea+`
+export const waterFragment=cloudOpeningGLSL+skySampling+sharedSea+`
 uniform sampler2D shortSea,tDiffuse,impactMap,submergedMap,foamHistory,foamFilm;
-uniform float impactActive,submergedActive;uniform vec3 sunDirection;
+uniform float impactActive,submergedActive,seaDaylight,seaRain;uniform vec3 sunDirection;
 varying vec3 wp,rolling;varying vec4 screenClip,vUv;
 float hash(vec2 p){vec3 v=fract(vec3(p.xyx)*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
 float noise2(vec2 p){
@@ -54,6 +55,17 @@ void main(){
     float fineWeight=1./(1.+1.8*dot(footprint,footprint));
     vec2 shortSlope=1.18*(fine.gb-.5)+.55*vec2(dot(fine2.gb-.5,vec2(.6,.8)),dot(fine2.gb-.5,vec2(-.8,.6)));
     slope=rolling.yz+shelter*(slope+chopGain*fineWeight*shortSlope);
+    // 细雨模式：近海面泛起动态水滴环纹，微扰法线产生烟雨波光
+    if(seaRain>.01&&dist<155.){
+        float rFade=(1.-smoothstep(45.,155.,dist))*seaRain;
+        vec2 rp=p*1.15;
+        vec2 rc=floor(rp),rf=fract(rp)-.5;
+        float rSeed=hash(rc);
+        float rPhase=fract(time*1.35+rSeed);
+        float rd=length(rf);
+        float rWave=exp(-pow((rd-rPhase*.48)*24.,2.))*(1.-rPhase)*smoothstep(0.,.1,rPhase);
+        slope+=normalize(rf+vec2(.0001))*rWave*cos((rd-rPhase*.48)*48.)*.11*rFade;
+    }
     float churn=0.;
     if(impactActive>.5&&p.x>25.&&p.x<235.&&p.y>-90.&&p.y<197.){
         vec3 impulse=texture2D(impactMap,(p-vec2(25.,-90.))/vec2(210.,287.)).rgb;
@@ -81,36 +93,55 @@ void main(){
     float lit=clamp(.52+.48*dot(N,sunDirection)+.17*bank,.45,1.15);
     vec3 scattering=mix(vec3(.008,.095,.144),vec3(.015,.185,.168),bank*.67+(.22*(1.-coast.g)));
     float backlit=max(0.,dot(-V,sunDirection));
-    float lip=smoothstep(.23,1.04,rolling.x)*(.28+.72*backlit)*smoothstep(.09,.63,1.-N.y+max(0.,dot(N.xz,-sunDirection.xz)));
-    vec3 waterColor=(scattering*(1.-transmit)+bottom*transmit)*lit+lip*vec3(.009,.134,.111);
+    float dayTone=clamp(seaDaylight,.25,1.);
+    float sunHeight=smoothstep(.02,.35,sunDirection.y)*dayTone;
+    // 强化迎光浪脊的翡翠琉璃次表面散射（SSS）：晴昼迎光透翠，月夜沉静如墨玉映月
+    float crest=smoothstep(.16,.95,rolling.x+max(0.,large.r-.48)*.75);
+    float lip=crest*(.34+.66*pow(backlit,1.8))*smoothstep(.06,.58,1.-N.y+max(0.,dot(N.xz,-sunDirection.xz)))*dayTone;
+    float jadeSSS=crest*(.25+.75*pow(backlit,2.6))*(1.-nv*.55)*sunHeight;
+    vec3 waterColor=((scattering*(1.-transmit)+bottom*transmit)*lit*mix(.28,1.,dayTone))
+        +lip*vec3(.018,.185,.152)
+        +jadeSSS*vec3(.024,.165,.125);
     if(submergedActive>.5){
         vec2 suv=screenClip.xy/screenClip.w*.5+.5+screenSlope*.017;
         vec4 creature=texture2D(submergedMap,clamp(suv,0.,1.));
         waterColor=mix(waterColor,creature.rgb,creature.a);
     }
-    vec3 sea=mix(waterColor,reflected,fresnel);
+    float breakLight=cloudOpening(wp,sunDirection);
+    vec3 sea=mix(waterColor*mix(.66,1.24,breakLight),reflected,fresnel);
     // 天光在短波上的展宽与太阳碎光分开计算，限制接近地平线时的镜面能量。
     vec3 H=normalize(V+sunDirection);
-    float nh=max(.0,dot(N,H)),alpha=.047+.047*windPatch+.012*(1.-shelter);
+    float nh=max(.0,dot(N,H)),alpha=.045+.045*windPatch+.012*(1.-shelter);
     vec3 dx=dFdx(N),dy=dFdy(N);
     float variance=min(.035,.42*(dot(dx,dx)+dot(dy,dy))+.012*(1.-fineWeight)*windPatch);
     float a2=alpha*alpha+variance;
     float d=1.+nh*nh*(a2-1.);
-    float glitter=.00067*a2/max(.000016,d*d)*(.46+.54*max(dot(N,sunDirection),0.))/(.18+nv);
-    sea+=vec3(1.14,.86,.57)*glitter;
+    float glitter=.00074*a2/max(.000016,d*d)*(.46+.54*max(dot(N,sunDirection),0.))/(.18+nv);
+    sea+=mix(vec3(.62,.78,1.02),vec3(1.18,.89,.58),dayTone)*glitter*mix(.16,1.32,breakLight)*mix(.52,1.,dayTone);
     float chop=large.a+.55*(fine.a-.5)+.29*(crossing.a-.5);
-    float breakers=smoothstep(.59,.68,chop)*smoothstep(.54,.75,large.r+.13*rolling.x)*windPatch*.23;
+    float breakers=smoothstep(.58,.67,chop)*smoothstep(.52,.74,large.r+.13*rolling.x)*windPatch*.25;
     vec2 trail=texture2D(foamHistory,clamp((p+112.)/224.,0.,1.)).rg;
     trail*=1.-smoothstep(107.,111.8,max(abs(p.x),abs(p.y)));
     vec2 drift=p+warp*.55+vec2(.32,.49)*time;
-    vec2 salt=texture2D(foamFilm,drift/6.4+vec2(.11*large.g,.12*crossing.b)).rg;
-    vec2 pores=texture2D(foamFilm,rotateSea(drift)/2.85+.17*salt).rg;
-    float filaments=smoothstep(.40,.81,salt.r+.25*pores.r);
-    float freshFoam=trail.r*(.28+.72*smoothstep(.18,.74,salt.g+.27*pores.r));
-    float gaps=noise2(drift*.38+salt.g);
-    float wake=trail.g*filaments*(.23+.77*pores.g)*smoothstep(.22,.67,gaps+.19*salt.r);
-    float foam=clamp(1.38*freshFoam+.94*wake+churn*(.42+.68*pores.g)+breakers*(.36+.64*filaments),0.,.92);
-    sea=mix(sea,mix(vec3(.42,.63,.64),vec3(.93,.99,.94),.26+.55*salt.g+.16*freshFoam),foam);
+    vec2 salt=texture2D(foamFilm,drift/5.8+vec2(.11*large.g,.12*crossing.b)).rg;
+    vec2 pores=texture2D(foamFilm,rotateSea(drift)/2.45+.17*salt).rg;
+    // 提升岸边泡沫蕾丝网状锐度与层次，避免近看发糊
+    float webLace=smoothstep(.36,.78,salt.r*.72+pores.r*.46);
+    float microBubble=smoothstep(.42,.86,pores.g+.25*salt.g);
+    float freshFoam=trail.r*(.24+.76*smoothstep(.20,.72,salt.g*.65+pores.r*.52));
+    float gaps=noise2(drift*.44+salt.g);
+    float wake=trail.g*webLace*(.22+.78*microBubble)*smoothstep(.24,.66,gaps+.22*salt.r);
+    float foam=clamp(1.36*freshFoam+.96*wake+churn*(.42+.68*pores.g)+breakers*(.38+.62*webLace),0.,.93);
+    vec3 foamLit=mix(vec3(.38,.60,.63),vec3(.96,1.01,.97),.28+.54*salt.g+.18*freshFoam)*mix(.26,1.,dayTone)*(.68+.32*sunHeight+.20*backlit*dayTone);
+    sea=mix(sea,foamLit*mix(.74,1.15,breakLight),foam);
+    // 月映沧溟专属「东海蓝眼泪」：夜间拍岸浪沫、礁岩碎浪与灵鲲尾迹泛起幽蓝荧光（晴昼与暮色完全隐匿）
+    float nightBio=smoothstep(.58,.24,dayTone);
+    if(nightBio>.01){
+        float bioSpark=smoothstep(.22,.80,microBubble*.62+freshFoam*.58+wake*.65+churn*.82);
+        float bioPulse=.74+.26*sin(time*2.1+p.x*.16-p.y*.14+salt.g*4.5);
+        vec3 bioCol=mix(vec3(.04,.56,1.18),vec3(.18,.96,1.28),microBubble);
+        sea+=bioCol*foam*bioSpark*bioPulse*nightBio*1.18;
+    }
     sea=mix(sea,skyRadiance(vec3(-V.x,.003,-V.z)),smoothstep(200.,1370.,dist)*.93);
     gl_FragColor=vec4(sea,1.);
 }`;

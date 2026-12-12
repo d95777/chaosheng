@@ -1,8 +1,7 @@
 import {tissueShader} from './kun-integument.js';
-import {facePlane,buildEyes,eyeOpening} from './kun-anatomy.js';
 import {swimShape} from './kun-spine.js';
 import {growCoat,coatMotion} from './kun-coat.js';
-import {sculptKun,raiseHornBed} from './kun-regalia.js';
+import {sculptKun} from './kun-regalia.js';
 import * as T from 'three';
 import {sampleVoyage,voyagePose} from './kun-voyage.js';
 import {flankPigment} from './kun-pigment.js';
@@ -12,10 +11,9 @@ import {noise,smooth,randomSource} from './strata-noise.js';
 const tau=2*Math.PI;
 const sections=[
     [-27,.09,.12,.7],[-25,1.12,.89,.88],[-22,1.04,1.15,.84],[-18,1.32,1.53,.62],
-    [-13,2.31,2.16,.47],[-7,3.58,3.54,.42],[-1,5.05,4.91,.57],[4.2,5.82,5.66,.76],
-    [7.5,5.93,5.38,.64],[10.7,5.66,4.78,.49],[13.6,5.45,4.55,.52],
-    [16.5,5.07,4.48,.45],[18.25,4.75,4.00,.18],[20.25,4.28,3.02,-.22],
-    [21.85,3.55,2.40,-.49],[22.78,2.71,1.99,-.52],[23.25,1.40,1.18,-.45],[23.4,.012,.012,-.42]
+    [-13,2.12,2.09,.48],[-7,3.48,3.19,.38],[-1,4.63,4.13,.28],[5,5.32,4.64,.26],
+    [10,5.45,4.52,.32],[14,5.17,4.02,.45],[18,4.12,3.08,.65],[21,2.79,1.82,.85],
+    [22.8,1.39,.83,.96],[23.4,.035,.035,1.01]
 ];
 function section(x){
     let i=0;while(i<sections.length-2&&x>sections[i+1][0])i++;
@@ -24,22 +22,20 @@ function section(x){
     return [1,2,3].map(k=>(2*u3-3*u2+1)*a[k]+(u3-2*u2+u)*dx*(b[k]-p[k])/(b[0]-p[0])
         +(-2*u3+3*u2)*b[k]+(u3-u2)*dx*(q[k]-a[k])/(q[0]-a[0]));
 }
-function flank(x,a,plainSkull=false){
+function flank(x,a,grooves=true){
     const [width,height,center]=section(x),sy=Math.sin(a),sz=Math.cos(a);
     const throat=smooth(-.08,.67,-sy)*smooth(-10,4,x)*(1-smooth(17,23.3,x));
-    const fan=a+.13*Math.sin(x*.11)*sz;
-    const ridge=.066*throat*Math.pow(.5+.5*Math.cos(32*fan),2);
-    const power=v=>Math.sign(v)*Math.pow(Math.abs(v),.91-.18*smooth(13,20,x));
-    const p=facePlane(x,a,V(x,center+(height+ridge)*power(sy),(width+ridge)*power(sz)));
-    return plainSkull?p:raiseHornBed(x,a,p);
-
+    const fan=a+.14*Math.sin(x*.11)*sz;
+    const ridge=(grooves?.13:0)*throat*Math.pow(.5+.5*Math.cos(48*fan),2);
+    const power=v=>Math.sign(v)*Math.pow(Math.abs(v),.92);
+    return V(x,center+(height+ridge)*power(sy),(width+ridge)*power(sz));
 }
-function surface(rows,cols,sample,opening){
+function surface(rows,cols,sample){
     const vertices=[],colors=[],uv=[],idx=[];
     for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
         const u=j/rows,v=i/cols,[p,c]=sample(u,v);
         vertices.push(p.x,p.y,p.z);colors.push(c.r,c.g,c.b);uv.push(u,v);
-        if(i<cols&&j<rows&&!(opening&&opening(j,i))){
+        if(i<cols&&j<rows){
             const k=j*(cols+1)+i;
             idx.push(k,k+cols+1,k+1,k+1,k+cols+1,k+cols+2);
         }
@@ -76,6 +72,9 @@ export function createKun(scene){
             s.uniforms.kunCenters={value:pose.spine.centers};s.uniforms.kunRotations={value:pose.spine.rotations};
             s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nuniform float kunWet;');
             tissueShader(s,tissue);
+            // 毛束的两面共用皮层朝外的法线，掠过轮廓时不突然翻黑。
+            if(coat)s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_begin>',
+                T.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
             if(pigment){
                 s.uniforms.kunPigment={value:pigment};
                 s.vertexShader=s.vertexShader.replace('#include <uv_pars_vertex>','#include <uv_pars_vertex>\nvarying vec2 kunUV;')
@@ -100,27 +99,24 @@ export function createKun(scene){
         specularIntensity:.19,ior:1.36,bumpMap:skinGrain(),bumpScale:.035});
     const finSkin=swimming(new T.MeshPhysicalMaterial({vertexColors:true,side:T.DoubleSide,
         roughness:.91,specularIntensity:.16,ior:1.36}),null,false,'fin');
-    const deep=new T.Color('#263b42'),turquoise=new T.Color('#4d7273'),belly=new T.Color('#aaa997'),
-        fleck=new T.Color('#7f928b'),pearl=new T.Color('#a6afa1'),slate=new T.Color('#384c51');
+    const deep=new T.Color('#173d50'),turquoise=new T.Color('#508989'),belly=new T.Color('#bbc8b7'),
+        fleck=new T.Color('#a3c6bb'),pearl=new T.Color('#d2bb89'),slate=new T.Color('#284951');
     const rand=randomSource(79337);
     function sponge(p){
         return .52*noise(p.x*.53,p.y*.79,p.z*.67)+.32*noise(p.x*1.4,p.y*1.7,p.z*1.47)+.16*noise(p.x*3.7,p.y*3.2,p.z*3.9);
     }
     const flankSkin=swimming(hide,flankPigment(),false,'hide');
-    function addSurface(g,material=flankSkin){const mesh=new T.Mesh(g,material);mesh.frustumCulled=false;group.add(mesh);}
-    function skinColor(x,a,p){
-        const sy=Math.sin(a),n=sponge(p);
+    function addSurface(g,material=finSkin){const mesh=new T.Mesh(g,material);mesh.frustumCulled=false;group.add(mesh);}
+    addSurface(surface(280,168,(u,v)=>{
+        const x=-27+50.4*u,a=tau*v,p=flank(x,a),sy=Math.sin(a),n=sponge(p);
         const border=sy+.12+.16*Math.sin(x*.34)+.25*(n-.5);
         const color=deep.clone().lerp(turquoise,.22+.38*smooth(.31,.75,n));
-        color.lerp(belly,1-smooth(-.62,.15,border));
+        color.lerp(belly,1-smooth(-.5,.08,border));
         const filigree=Math.sin(x*.44+sy*11+1.85*noise(x*.22,p.z*.43,p.y*.51));
         const line=(1-smooth(.035,.17,Math.abs(filigree)))*smooth(.0,.31,sy)*(1-smooth(.69,.91,sy));
         color.lerp(pearl,.20*line).lerp(fleck,smooth(.68,.81,n)*.34);
-        return color.multiplyScalar(.81+.36*n);
-    }
-    addSurface(surface(392,224,(u,v)=>{
-        const x=-27+50.4*u,a=tau*v,p=flank(x,a);return [p,skinColor(x,a,p)];
-    },eyeOpening),flankSkin);
+        color.multiplyScalar(.81+.36*n);return [p,color];
+    }),flankSkin);
     function fin(side,fluke){
         addSurface(surface(88,42,(u,v)=>{
             const a=tau*v,round=Math.cos(a),upper=Math.sin(a),tip=1-u;
@@ -136,26 +132,17 @@ export function createKun(scene){
                 x=6.7-4.8*u-8.1*u*u;
                 y=-1.1-6.6*Math.sin(u*Math.PI*.74)+.95*u*u;
                 chord=.045+3.6*(.73+.42*Math.sin(Math.PI*u))*tip**.74;
-                const cuff=1-smooth(.0,.35,u);
-                thick=.67*tip+.03+1.05*cuff;
-                chord+=1.20*cuff;
-                y+=.45*cuff;
+                thick=.67*tip+.03;
             }
             const scallop=.26*Math.sin(u*(fluke?36:51))**2*Math.sin(Math.PI*u);
             const p=V(x+round*chord+(round>.15?scallop:0),y+upper*thick-.28*round*Math.sin(Math.PI*u),z);
-            if(!fluke){
-                const muscle=(.40+.26*tip)*Math.exp(-((round-.29-.28*u)**2)/.17)*(1-smooth(.05,.70,u));
-                const ray=Math.cos(29*u+2.1*round);
-                p.y+=Math.max(upper,0)*(muscle+.11*ray*smooth(.16,.60,u)*(1-u*.68));
-                p.y-=Math.max(-upper,0)*muscle*.48;
-            }
             const n=sponge(p),c=slate.clone().lerp(turquoise,.24+.63*n);
-            c.lerp(belly,smooth(.1,.83,-upper)*(.33+.16*n));
+            c.lerp(belly,smooth(.1,.83,-upper)*.67);
             const rays=Math.abs(Math.sin(u*(fluke?33:43)+round*.86));
-            c.lerp(pearl,smooth(.78,.99,rays)*smooth(.08,.77,-round)*(.12+.13*n));
-            c.lerp(fleck,smooth(.67,.93,round)*(.12+.15*n));
+            c.lerp(pearl,smooth(.78,.99,rays)*smooth(.08,.77,-round)*.68);
+            c.lerp(fleck,smooth(.67,.93,round)*(.37+.34*n));
             return [p,c];
-        }),finSkin);
+        }));
     }
     for(const s of [-1,1]){fin(s,false);fin(s,true);}
     // 胸鳍后缘的两缕鳍膜沿气流收尖，薄膜两侧都能看到细小的鳍条。
@@ -176,29 +163,67 @@ export function createKun(scene){
         }),veil);
     }
     const w=createWorld(group);
-    const physical=(color,roughness=.58,metalness=.0,wet=false)=>swimming(wet
-        ?new T.MeshPhysicalMaterial({color,roughness,metalness,clearcoat:1,clearcoatRoughness:.065})
-        :new T.MeshStandardMaterial({color,roughness,metalness}));
-    const rim=physical('#686f62'),bone=physical('#b6bba0');
-    const eye=physical('#071d20',.12);
+    const physical=(color,roughness=.58,metalness=.0)=>swimming(new T.MeshStandardMaterial({color,roughness,metalness}));
+    const rim=physical('#686f62'),lip=physical('#233f43'),bone=physical('#b6bba0'),gold=physical('#cc9a4a',.56,.23);
+    const socket=physical('#122c32',.82),eye=physical('#08151b',.24);
+    const iris=swimming(new T.MeshStandardMaterial({color:'#efb454',emissive:'#eb8624',emissiveIntensity:.23,roughness:.42}));
+    const fleckMesh=new T.SphereGeometry(1,8,5);
     const light=swimming(new T.MeshStandardMaterial({color:'#bdded2',emissive:'#55b9b0',emissiveIntensity:.48,roughness:.31}));
     const bead=new T.SphereGeometry(1,18,12);
+    function tendril(points,baseRadius,material){
+        const curve=new T.CatmullRomCurve3(points),segments=44,rings=8,frames=curve.computeFrenetFrames(segments,false);
+        const pos=[],idx=[];
+        for(let j=0;j<=segments;j++){
+            const t=j/segments,center=curve.getPointAt(t),rad=.009+baseRadius*(1-t)**.8;
+            for(let i=0;i<=rings;i++){
+                const a=tau*i/rings,p=center.clone().addScaledVector(frames.normals[j],rad*Math.cos(a)).addScaledVector(frames.binormals[j],rad*Math.sin(a));
+                pos.push(...p.toArray());if(i<rings&&j<segments){const k=j*(rings+1)+i;idx.push(k,k+1,k+rings+1,k+1,k+rings+2,k+rings+1);}
+            }
+        }
+        const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();w.add(g,material);
+    }
     for(const side of [-1,1]){
         const on=(x,a,offset=0)=>{const p=flank(x,side===1?a:Math.PI-a);p.z+=side*offset*Math.cos(a);p.y+=offset*Math.sin(a);return p;};
-        buildEyes(w,physical,side,on,flankSkin,skinColor);
+        const jaw=Array.from({length:33},(_,i)=>{const t=i/32;return on(9.2+14.1*t,-.26+.33*t-.085*Math.sin(Math.PI*t),.055);});
+        w.tube(jaw,.093,lip);
+        // 眼眶随颊面收拢，眉弓从后向前压住虹膜上缘。
+        const eyeAt=on(10.9,.084,.11);
+        w.add(bead,socket,eyeAt,V(0,0,-.13),V(.84,.407,.28));
+        eyeAt.z+=side*.185;
+        w.add(bead,iris,eyeAt,V(0,0,-.13),V(.44,.283,.179));
+        eyeAt.z+=side*.112;eyeAt.x+=.053;
+        w.add(bead,eye,eyeAt,V(),V(.301,.216,.109));
+        w.add(bead,light,eyeAt.clone().add(V(.112,.078,.096*side)),V(),V(.074,.061,.032));
+        const lid=Array.from({length:17},(_,i)=>{
+            const u=i/16,bow=Math.sin(Math.PI*u);
+            return on(9.83+2.07*u,.135-.071*u+.021*bow,.058+.421*bow);
+        });
+        w.tube(lid,.083,socket);
+        const lower=Array.from({length:17},(_,i)=>{
+            const u=i/16,bow=Math.sin(Math.PI*u);
+            return on(10.02+1.78*u,.102-.039*u-.056*bow,.065+.304*bow);
+        });
+        w.tube(lower,.057,lip);
+        const brow=Array.from({length:11},(_,i)=>on(9.8+i*.205,.164-.006*i+.036*Math.sin(i*Math.PI/10),.09+.24*Math.sin(i*Math.PI/10)));
+        w.tube(brow,.105,rim);
         for(let j=0;j<46;j++){
-            const x=-19+28*rand(),a=.21+.26*Math.sin(x*.24)+.48*rand();
-            const r=.029+.071*rand()**1.8;w.add(bead,j%5?bone:light,on(x,a,.024),V(),V(r*1.58,r*.65,r*.67));
+            const x=-19+42*rand(),a=.21+.26*Math.sin(x*.24)+.48*rand();
+            const r=.029+.071*rand()**1.8;w.add(fleckMesh,j%5?bone:light,on(x,a,.024),V(),V(r*1.58,r*.65,r*.67));
         }
-
+        for(let j=0;j<10;j++){
+            const x=12.5+j*.99,a=.34+.49*j/10;
+            w.add(fleckMesh,rim,on(x,a,.025),V(),V(.17+.075*rand(),.098,.115));
+        }
+        const feeler=on(14,-.43);
+        tendril([feeler,feeler.clone().add(V(-2,-1.2,.95*side)),feeler.clone().add(V(-6,-2.2,2.15*side)),feeler.clone().add(V(-11,-2.10,3.7*side))],.12,gold);
     }
-    const breathPorts=[-1,1].map(side=>{const a=Math.PI/2-side*.078;return flank(10.5,a).add(V(0,.005,0));});
+    const breathPorts=[V(10.5,4.89,-.47),V(10.5,4.89,.47)];
     for(const port of breathPorts){
         w.add(bead,rim,port,V(0,0,-.085),V(.64,.133,.249));
         w.add(bead,eye,port.clone().add(V(.03,.087,0)),V(0,0,-.085),V(.45,.076,.14));
     }
     sculptKun(w,swimming,flank);
-    const coatMap=growCoat(group,flank,swimming);
+    const coatMap=growCoat(group,(x,a)=>flank(x,a,false),swimming);
     w.flush();group.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});
     group.scale.setScalar(1.48);
     function update(t){

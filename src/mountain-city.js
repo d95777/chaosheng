@@ -36,7 +36,17 @@ function nativeHeight(x,z){
 function site(x,z,y,w,d,angle=0){
     return {x,z,y,w,d,angle,c:Math.cos(angle),s:Math.sin(angle)};
 }
-const court=site(-5,-15.3,30,19.8,15.8);
+// 沿西涧、藏书台和东岭留出有朝向的建筑用地，先接岩肩，再落柱础。
+export const shelves=[
+    [-31.4,-15.8,27.6,7.65,5.8,.24,'藏经阁'],
+    [-20.9,-35.1,30.75,7.55,4.18,.22,''],
+    [-31.9,3.0,17.6,5.1,4.4,.46,''],
+    [10.85,-31.6,31.25,7.1,5.7,-.15,'听风楼'],
+    [12.2,-6.4,21.0,5.5,4.7,-.18,''],
+    [26.45,9.7,15.65,4.15,3.35,-.20,'']
+];
+const outposts=shelves.map(([x,z,y,w,d,a])=>site(x,z,y,w+1.15,d+1.15,a));
+const court=site(-5,-15.3,30,25.7,15.8);
 const wings=[site(-12.3,-2,24,6.2,12),site(2.3,-2,24,6.2,12)];
 const towers=[[-12.3,-11,29,2.7],[2.3,-11,29,2.7],[-15,-20,24,2.15],[6,-21,24,2.25],
     [19,-10,19,1.8],[-24,9,14,1.8],[12,17,13,2.1],[-20,20,12,2],[6,23,12,1.8],
@@ -47,7 +57,7 @@ const fallsVista=site(13.3,-2.8,0,22,2.0,.79);
 const fixedPads=[court,...wings,pavilion,gate,...towers.map(([x,z,y,r])=>site(x,z,y,2*r,2*r))];
 export const dwellings=fitHouses([...fixedPads,fallsVista,...ascentReservations(),site(2.75,7.32,19.60,3.1,2.45)]);
 const sharedCourts=fitCourts(dwellings,(x,z)=>laneBed(x,z,nativeHeight(x,z)));
-const pads=[...fixedPads,...dwellings];
+const pads=[...fixedPads,...dwellings,...outposts];
 function distToPad(p,x,z){
     const dx=x-p.x,dz=z-p.z;
     return Math.max(Math.abs(dx*p.c-dz*p.s)-p.w/2, Math.abs(dx*p.s+dz*p.c)-p.d/2);
@@ -58,6 +68,19 @@ function carvedHeight(x,z){
     if(x>-10&&x<1&&z>3&&z<12){
         const crown=Math.max(0,1-((x+5.6)/4.8)**2-((z-7.1+.18*(x+5.6))/2.85)**2);
         h+=crown*(1.35+.67*noise(x*.48,z*.28,4));
+    }
+    // 让山脊向藏经阁、问道殿两翼、东岭连续延伸，保留主殿两侧的沟谷。
+    if(x> -41&&x<33&&z> -49&&z<18){
+        for(const q of outposts){
+            const d=distToPad(q,x,z);
+            if(d>8.7)continue;
+            const grain=noise(x*.36,z*.22,19);
+            const sweep=smooth(-.7,7.7,d+.62*(grain-.5));
+            const shelf=q.y-.37-.36*grain-(q.x<0?23:15)*sweep;
+            h=Math.max(h,shelf);
+        }
+        const u=Math.abs(x+5),v=Math.abs(z+15.5);
+        if(u<16.5&&v<10.5)h=Math.max(h,29.38-10*smooth(10.8,16.5,u)-12*smooth(4.7,10.5,v));
     }
     for(const p of pads){
         if(Math.abs(p.x-x)>p.w+p.d||Math.abs(p.z-z)>p.w+p.d)continue;
@@ -139,7 +162,7 @@ export function buildFootings(world,mat){
     const foot=footingMaterial();
     for(const p of marketSites)skirt(world,foot,rectangleWall(p),p.y);
     [court,...wings].forEach((p,i)=>buildHallTerrace(world,mat,ground,p,i));
-    for(const p of [gate,pavilion])skirt(world,foot,rectangle(p),p.y+.015);
+    for(const p of [gate,pavilion,...outposts])skirt(world,foot,rectangle(p),p.y+.015);
     // 三间山门的外柱比旧场坪更宽。侧台沿桥台外翼收口，中央留出入宗踏步。
     for(const side of [-1,1]){
         const outline=[[2.17,22.64],[5.52,22.57],[6.28,23.08],[6.31,25.94],

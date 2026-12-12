@@ -1,11 +1,13 @@
 import * as T from 'three';
 import {bladeSurface,treeBark} from './plant-surfaces.js';
 import {randomSource} from './strata-noise.js';
+import {sunVector} from './painted-sky.js';
 
 const tau=2*Math.PI,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const C=value=>new T.Color(value);
 const mixColor=(a,b,t)=>a.clone().lerp(b,t);
-const bark=C('#817653'),sunLeaf=C('#c6dc88'),shadeLeaf=C('#507957'),grassBase=C('#5a7745'),awn=C('#d7b879');
+// 去荧光感：收敛为沉稳国风松石青绿、苍苔绿与温润枯草赭
+const bark=C('#766b4f'),sunLeaf=C('#9bb572'),shadeLeaf=C('#395c48'),grassBase=C('#425d3b'),awn=C('#c8ae79');
 
 // 每个顶点带有距导向曲线根部的弯曲权重、叶尖权重、局部相位。
 // 直接在实例顶点上计算，阴影与镜面反射沿用同一个风场。
@@ -30,16 +32,23 @@ vec3 plantWind(vec3 local){
 function moving(material,clock,lighting){
     material.onBeforeCompile=s=>{
         s.uniforms.plantTime=clock;
-        s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\n'+windShader)
-            .replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed+=plantWind(position);');
+        if(lighting)s.uniforms.plantSun={value:sunVector};
+        s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\n'+windShader+(lighting?'\nvarying vec3 leafWorld;':''))
+            .replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed+=plantWind(position);'+(lighting?'\nleafWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;':''));
         if(lighting){
             s.vertexShader=s.vertexShader.replace('#include <beginnormal_vertex>',
                 '#include <beginnormal_vertex>\nobjectNormal=normalize(objectNormal+plantWind(position)*.34);');
-            s.fragmentShader=s.fragmentShader.replace('#include <emissivemap_fragment>',
-                '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*(gl_FrontFacing?.036:.095);');
+            s.fragmentShader=s.fragmentShader
+                .replace('#include <common>','#include <common>\nuniform vec3 plantSun; varying vec3 leafWorld;')
+                .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+                    // 叶片与草梢逆光次表面透射（SSS）：阳光穿过树冠呈现温润暖绿呼吸感
+                    vec3 leafView=normalize(cameraPosition-leafWorld);
+                    float backLit=pow(clamp(dot(-leafView,plantSun),0.,1.),3.4);
+                    float sunLift=smoothstep(.04,.35,plantSun.y);
+                    totalEmissiveRadiance+=diffuseColor.rgb*((gl_FrontFacing?.032:.085)+vec3(.24,.28,.11)*backLit*sunLift);`);
         }
     };
-    material.customProgramCacheKey=()=>lighting?'植被风场光照':'植被风场深度';
+    material.customProgramCacheKey=()=>lighting?'植被风场光照SSS':'植被风场深度';
     return material;
 }
 

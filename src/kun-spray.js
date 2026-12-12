@@ -47,10 +47,13 @@ export function sprayPool(scene,capacity=6800){
                 a=(1.-smoothstep(.16,1.,d))*fade;
                 col=mix(vec3(.49,.75,.77),vec3(1.62,1.66,1.58),clamp(.48-.61*p.x+.28*p.y,0.,1.));
             }else{
-                vec2 k=p*(3.+seed)+seed*92.+fraction*.86;
-                float curl=noise2(k)*.55+noise2(k*2.1+6.)*.30+noise2(k*4.2)*.15;
-                a=smoothstep(.04,.77,1.-d+(curl-.55)*1.55)*(1.-d)*fade*(.47+.74*curl);
-                col=mix(vec3(.46,.65,.70),vec3(1.23,1.32,1.28),.29+.48*curl+.13*p.y);
+                // 增强水雾卷曲层次与外缘柔羽化，告别扁平圆片感
+                vec2 k=p*(3.2+seed)+seed*92.+vec2(.35,-.65)*fraction;
+                float n1=noise2(k),n2=noise2(k*2.15+vec2(4.3,6.1)),n3=noise2(k*4.5-fraction*1.2);
+                float curl=n1*.50+n2*.32+n3*.18;
+                float radial=pow(max(0.,1.-d),1.55);
+                a=smoothstep(.08,.78,radial+(curl-.52)*1.25)*radial*fade*(.42+.78*curl);
+                col=mix(vec3(.44,.63,.69),vec3(1.26,1.33,1.29),.26+.50*curl+.16*p.y);
             }
             gl_FragColor=vec4(col,a);
         }`});

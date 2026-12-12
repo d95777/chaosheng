@@ -57,7 +57,33 @@ function plasterGrain(){
 function palette(p){
     const solid=(color,roughness=.86)=>new T.MeshStandardMaterial({color,roughness,side:T.DoubleSide});
     const grain=plasterGrain();
-    const plaster=color=>new T.MeshStandardMaterial({color,map:grain,bumpMap:grain,bumpScale:.025,roughness:.95,side:T.DoubleSide});
+    const plaster=color=>{
+        const mat=new T.MeshStandardMaterial({color,map:grain,bumpMap:grain,bumpScale:.038,roughness:.94,side:T.DoubleSide});
+        // 3A 建筑粉墙岁月做旧：世界空间垂直雨水冲刷渍 + 墙脚返潮青苔 + 局部斑驳风化
+        mat.customProgramCacheKey=()=>'aaa-plaster-'+color;
+        mat.onBeforeCompile=s=>{
+            s.vertexShader=s.vertexShader
+                .replace('#include <common>','#include <common>\nvarying vec3 wallWorld;')
+                .replace('#include <begin_vertex>','#include <begin_vertex>\nwallWorld=(modelMatrix*vec4(position,1.)).xyz;');
+            s.fragmentShader=s.fragmentShader
+                .replace('#include <common>',`#include <common>
+                    varying vec3 wallWorld;
+                    float wHash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+                    float wNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(wHash(i),wHash(i+vec2(1,0)),f.x),mix(wHash(i+vec2(0,1)),wHash(i+1.),f.x),f.y);}`)
+                .replace('#include <color_fragment>',`#include <color_fragment>
+                    vec2 wp2=vec2(wallWorld.x+wallWorld.z,wallWorld.y);
+                    float blotch=wNoise(wp2*.45);
+                    float streak=wNoise(vec2((wallWorld.x+wallWorld.z)*2.6,wallWorld.y*.28+blotch*1.2));
+                    float dampStreak=smoothstep(.52,.88,streak)*(.4+.6*blotch);
+                    // 垂直雨痕压暗与古旧暖灰斑驳
+                    diffuseColor.rgb*=mix(vec3(1.),vec3(.68,.72,.70),dampStreak*.52);
+                    diffuseColor.rgb*=.89+.20*blotch;
+                    // 局部墙面返潮淡青苔渍
+                    float moss=smoothstep(.64,.90,blotch*.65+wNoise(wp2*1.9)*.35);
+                    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.66,.78,.60),moss*.42);`);
+        };
+        return mat;
+    };
     const tile=p.tile.clone();tile.color.set('#aab3af');tile.clearcoat=.13;tile.clearcoatRoughness=.40;tile.roughnessMap=null;tile.roughness=.59;
     const canvas=document.createElement('canvas');canvas.width=192;canvas.height=300;
     const ctx=canvas.getContext('2d');
@@ -226,6 +252,10 @@ function tea(f,p,m,h,w,d,H){
     for(const [x,zz] of [[-edge+.09,front+.06],[edge-.06,front+.06],[edge-.06,-.16*d],[edge-.06,-front+.08]]){
         pillar(f,p,m,x,zz,.25,H-.01,.060);
     }
+    // 茶寮檐下木雀替与挂廊小暖灯
+    f.bar([-edge+.09,H-.42,front+.06],[-edge+.52,H-.04,front+.06],.042,p.beam);
+    f.bar([edge-.06,H-.42,front+.06],[edge-.49,H-.04,front+.06],.042,p.beam);
+    f.w.add(new T.SphereGeometry(.14,10,8),m.light,f.at(edge-.16,H-.32,front+.06),V(),V(1,1.35,1));
     for(const y of [.63,1.01])f.box(.074,.075,d*.78,p.wood,edge-.05,y,-d*.05);
     bench(f,p,edge-cut*.62,0,cut*.75,.54);
     const eaves={...p,tile:p.slate,gold:p.wood};

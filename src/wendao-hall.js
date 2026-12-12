@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {localFrame} from './sect-roofs.js';
+import {localFrame,tiledRoof} from './sect-roofs.js';
 import {V} from './world.js';
 import {lectureRoof} from './wendao-roof.js';
 
@@ -165,5 +165,57 @@ export function buildWendao(w,m,p,plaque){
     for(const s of [-1,1])for(let j=0;j<3;j++)f.post(.38,.40,.065,p.wood,s*1.27,.556,.13+j*.63,32);
     // 柱间的斗栱拱卫横匾，匾后仍有门楣和完整的廊深。
     plaque(f,p,'问道殿',0,4.90,Z+.29,3.86,.93);
-    lectureRoof(f,p);
+    // 外槽在原内柱网两边多出一间，保持礼仪轴、门槛和弟子行走面。
+    for(const side of [-1,1]){
+        f.box(3.32,.34,10.5,m.stone,side*10.35,.17,0);
+        f.box(3.48,.18,10.72,m.trim,side*10.35,.41,0);
+        for(const z of [-4.42,-1.45,1.45,4.42]){
+            const x=side*11.21;
+            column(x,z);
+            f.box(3.37,.45,.29,p.wood,side*9.64,5.24,z);
+            f.box(3.4,.09,.38,p.gold,side*9.64,5.49,z);
+            f.box(4.91,.33,.28,p.beam,side*10.52,6.08,z);
+            for(let i=0;i<3;i++){
+                f.box(.68+.54*i,.24,.45,p.blue,side*(11.26+i*.47),5.58+.29*i,z);
+                f.box(.38,.28,.92+i*.37,p.wood,side*(11.27+i*.47),5.68+.29*i,z);
+            }
+        }
+        f.box(.34,.42,9.42,p.wood,side*11.2,5.31,0);
+        f.box(.15,.14,9.73,p.gold,side*11.25,5.57,0);
+        for(let i=0;i<=10;i++){
+            const z=i*.91-4.55;
+            f.post(.09,.13,.87,m.trim,side*11.84,.92,z,8);
+            if(i<10)for(const y of [.68,1.19])f.box(.15,.11,.93,m.trim,side*11.84,y,z+.455);
+        }
+    }
+    f.box(24.8,.42,10.58,p.beam,0,6.38,0);
+    tiledRoof(f,p,30.2,16.6,4.44,6.62,{turn:.46,ridge:.59,rafters:true,detail:true});
+    // 两重檐间是通长的窗带。上檐斗栱按每间分攒，上层瓦作沿用逐行瓦垄。
+    f.box(17.38,3.43,8.15,p.wood,0,10.06,0);
+    for(const s of [-1,1]){
+        const z=s*4.13;
+        for(const h of [9.08,10.94,11.54]){
+            f.box(18.26,.27,.48,p.blue,0,h,z);
+            f.box(18.44,.073,.53,p.gold,0,h+.15,z);
+        }
+        for(let i=-4;i<=4;i++){
+            const x=i*1.91;
+            f.box(1.41,1.13,.16,p.paper,x,10.03,z);
+            for(let j=-3;j<=3;j++)f.box(.061,1.25,.13,p.beam,x+j*.223,10.03,z+s*.108);
+            for(const y of [9.5,9.89,10.52])f.box(1.51,.079,.13,p.wood,x,y,z+s*.13);
+        }
+        for(let i=-5;i<5;i++){
+            const x=(i+.5)*1.91;
+            f.post(.172,.209,2.26,p.lacquer,x,10.01,z,12);
+            for(let j=0;j<3;j++){
+                f.box(.57+j*.49,.18,.30,p.wood,x,11.07+.228*j,z+s*.26*j);
+                f.box(.19,.16,.76+.31*j,p.gold,x,11.15+.228*j,z+s*.26*j);
+            }
+        }
+        for(let j=-3;j<=3;j++){
+            f.box(.15,1.08,.78,p.paper,s*8.72,10.05,j*1.06);
+            f.box(.17,1.10,.065,p.wood,s*8.82,10.05,j*1.06);
+        }
+    }
+    lectureRoof(localFrame(w,-5,35.04,-15.5),p);
 }

@@ -3,10 +3,10 @@ import {V} from './world.js';
 
 // 戗脊在半坡收进山花。山花上方是悬出的两坡，下方的撒头独立铺瓦。
 export function lectureRoof(f,p){
-    const half=11.05,deep=7.06,gable=8.66,stop=.44,eave=6.78,rise=5.28,pitch=.305;
+    const half=11.88,deep=7.2,gable=8.89,stop=.44,eave=6.78,rise=5.86,pitch=.305;
     const extent=v=>gable+(half-gable)*Math.max(0,1-v/stop);
     function height(v,end){
-        return eave+rise*(.40*v+.60*v*v)+.93*Math.pow(end,5.4)*Math.pow(1-v,2.6);
+        return eave+rise*(.40*v+.60*v*v)+1.39*Math.pow(end,5.4)*Math.pow(1-v,2.6);
     }
     function point(face,u,v){
         const s=u*2-1,h=extent(v),z=deep*(1-v),y=height(v,Math.abs(s));
@@ -68,6 +68,22 @@ export function lectureRoof(f,p){
     for(const u of [0,1])for(const face of [0,1]){
         const path=Array.from({length:21},(_,i)=>{const q=point(face,u,stop*i/20);q[1]+=.15;return q;});
         trace(path,.138,p.ridge);
+        // 问道殿四条垂脊精雕「仙人走兽」列队（骑凤仙人 + 5 只逐级递减脊兽）与翼角青铜风铎
+        const sx=u?1:-1,sz=face?-1:1;
+        for(let n=0;n<6;n++){
+            const q=point(face,u,.022+n*.048),sc=(1-n*.075)*(n===0?1.16:.95);
+            const pos=f.at(q[0],q[1]+.26,q[2]);
+            f.w.box(.15*sc,.14*sc,.21*sc,p.ridge,pos,Math.atan2(sx,sz));
+            f.w.cyl(.048*sc,.075*sc,.20*sc,n===0?p.gold:p.ridge,pos.clone().add(V(0,.14*sc,0)),7);
+            if(n===0)f.w.add(new T.OctahedronGeometry(.072),p.gold,pos.clone().add(V(0,.28,0)));
+        }
+        const tip=point(face,u,0);
+        const bellTop=f.at(tip[0]+sx*.14,tip[1]-.06,tip[2]+sz*.14);
+        f.w.beam(bellTop,bellTop.clone().add(V(0,-.34,0)),.016,p.gold);
+        f.w.cyl(.065,.135,.22,p.gold,bellTop.clone().add(V(0,-.45,0)),6);
+        f.w.beam(bellTop.clone().add(V(0,-.52,0)),bellTop.clone().add(V(0,-.76,0)),.012,p.gold);
+        f.w.box(.095,.14,.018,p.gold,bellTop.clone().add(V(0,-.83,0)),Math.atan2(sx,sz));
+
         const rim=Array.from({length:19},(_,i)=>{const q=point(face,u,stop+(1-stop)*i/18);q[1]+=.13;return q;});
         trace(rim,.123,p.ridge);
         trace(rim.map(q=>[q[0],q[1]-.25,q[2]]),.113,p.wood);
@@ -98,7 +114,7 @@ export function lectureRoof(f,p){
         h.moveTo(-.67,0);h.quadraticCurveTo(-.63,.27,-.43,.34);h.bezierCurveTo(.23,.46,.40,.91,.27,1.45);
         h.bezierCurveTo(.81,1.28,1.02,.87,.93,.48);h.lineTo(.72,.09);h.lineTo(.68,-.05);h.closePath();
         const g=new T.ExtrudeGeometry(h,{depth:.31,bevelEnabled:true,bevelSize:.052,bevelThickness:.048,bevelSegments:2});
-        f.w.add(g,dark,f.at(X,y,-sign*.155),V(0,sign<0?Math.PI:0,0));g.dispose();
+        f.w.add(g,p.gold,f.at(X,y,-sign*.155),V(0,sign<0?Math.PI:0,0));g.dispose();
         for(let k=0;k<4;k++)for(const z of [-.205,.205])
             trace([[X+sign*(.10+.15*k),y+.14,z],[X+sign*(.32+.12*k),y+.46,z],[X+sign*(.42+.049*k),y+.72+.095*k,z]],.027,p.ridge);
     }

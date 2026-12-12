@@ -19,50 +19,87 @@ export function noise(x,y,z=0,period=64){
 // 可平铺的裂隙场记录不规则节理的深度及横、纵斜率。
 function jointMap(T){
     const size=512,cells=12,rand=randomSource(52191);
-    const seeds=Array.from({length:cells*cells},()=>[.08+.84*rand(),.08+.84*rand(),rand()]);
+    // 扁平化种子坐标与编号，避免对象数组间接寻址开销
+    const seedX=new Float32Array(cells*cells),seedY=new Float32Array(cells*cells),seedV=new Float32Array(cells*cells);
+    for(let k=0;k<cells*cells;k++){seedX[k]=.08+.84*rand();seedY[k]=.08+.84*rand();seedV[k]=rand();}
     const field=new Float32Array(size*size),bytes=new Uint8Array(size*size*4);
-    const mod=(n,k)=>(n%k+k)%k;
-    for(let z=0;z<size;z++)for(let x=0;x<size;x++){
-        const u=x/size,v=z/size;
-        const a=u*cells+.66*(noise(u*8,v*8,7,8)-.5),b=v*cells+.63*(noise(u*8,v*8,3,8)-.5);
-        let first=Infinity,second=Infinity,seedId=0;
-        for(let j=Math.floor(b)-1;j<=Math.floor(b)+1;j++)for(let i=Math.floor(a)-1;i<=Math.floor(a)+1;i++){
-            const seed=seeds[mod(i,cells)+cells*mod(j,cells)];
-            const d=Math.hypot(i+seed[0]-a,j+seed[1]-b);
-            if(d<first){second=first;first=d;seedId=seed[2];}else if(d<second)second=d;
+    const invSize=1/size,maskSize=size-1;
+    for(let z=0;z<size;z++){
+        const v=z*invSize,rowOff=z*size;
+        for(let x=0;x<size;x++){
+            const u=x*invSize;
+            const a=u*cells+.66*(noise(u*8,v*8,7,8)-.5),b=v*cells+.63*(noise(u*8,v*8,3,8)-.5);
+            const ia=Math.floor(a),ib=Math.floor(b);
+            let first2=Infinity,second2=Infinity,seedId=0;
+            // 用平方距离筛选最近两点，每像素仅做 2 次开方替代 9 次 Math.hypot
+            for(let j=ib-1;j<=ib+1;j++){
+                const mj=j<0?j+cells:(j>=cells?j-cells:j);
+                const row=mj*cells;
+                for(let i=ia-1;i<=ia+1;i++){
+                    const mi=i<0?i+cells:(i>=cells?i-cells:i);
+                    const idx=row+mi;
+                    const ddx=i+seedX[idx]-a,ddy=j+seedY[idx]-b;
+                    const d2=ddx*ddx+ddy*ddy;
+                    if(d2<first2){second2=first2;first2=d2;seedId=seedV[idx];}
+                    else if(d2<second2)second2=d2;
+                }
+            }
+            const dx=Math.sqrt(second2)-Math.sqrt(first2);
+            const broken=smooth(.29,.64,noise(u*8,v*8,4,8)+.23*noise(u*32,v*32,6,32));
+            const height=broken*(1-smooth(.011,.118,dx))*(.74+.26*noise(u*64,v*64,18));
+            const k=rowOff+x,o=k<<2;
+            field[k]=height;bytes[o]=255*height;bytes[o+3]=255*seedId;
         }
-        const dx=second-first;
-        const broken=smooth(.29,.64,noise(u*8,v*8,4,8)+.23*noise(u*32,v*32,6,32));
-        const height=broken*(1-smooth(.011,.118,dx))*(.74+.26*noise(u*64,v*64,18));
-        const k=z*size+x;field[k]=height;bytes[k*4]=255*height;bytes[k*4+3]=255*seedId;
     }
-    for(let z=0;z<size;z++)for(let x=0;x<size;x++){
-        const at=(dx,dz)=>field[mod(z+dz,size)*size+mod(x+dx,size)];
-        const k=(z*size+x)*4;bytes[k+1]=127.5+127*(at(1,0)-at(-1,0));bytes[k+2]=127.5+127*(at(0,1)-at(0,-1));
+    for(let z=0;z<size;z++){
+        const zUp=((z-1)&maskSize)*size,zMid=z*size,zDn=((z+1)&maskSize)*size;
+        for(let x=0;x<size;x++){
+            const xL=(x-1)&maskSize,xR=(x+1)&maskSize;
+            const o=(zMid+x)<<2;
+            bytes[o+1]=127.5+127*(field[zMid+xR]-field[zMid+xL]);
+            bytes[o+2]=127.5+127*(field[zDn+x]-field[zUp+x]);
+        }
     }
     const t=new T.DataTexture(bytes,size,size);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;
     t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;return t;
 }
 export function seededRockMaps(T){
     const n=768,count=n*n,height=new Float32Array(count),color=new Uint8Array(count*4),normals=new Uint8Array(count*4);
-    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-        const k=j*n+i,u=i/n,v=j/n;
-        const warp=noise(u*4,v*4,13,4)-.5,fold=noise(8*u,8*v,3,8)-.5;
-        const x=u+.057*warp, y=v+.085*warp+.014*fold;
-        const bedding=y*6+u+.55*Math.sin(2*Math.PI*u)+1.5*fold;
-        // 整数周期确保接缝处的色彩和法线一致。
-        const seam=Math.pow(.5+.5*Math.cos(2*Math.PI*bedding),16);
-        const fault=Math.pow(1-Math.abs(2*noise(16*x,16*y,5,16)-1),13);
-        const rubble=noise(32*x,32*y,8,32), grain=noise(192*u,192*v,17);
-        const mineral=noise(8*x,8*y,1,8),rust=smooth(.48,.82,mineral)*(.4+.6*rubble);
-        height[k]=.32*rubble+.22*mineral+.065*grain-.074*seam-.095*fault;
-        const level=127+42*mineral+28*(rubble-.5)+23*(grain-.5)-10*seam-22*fault;
-        color.set([level+15*rust,level+2-8*rust,level+6-22*rust,255],k*4);
+    const invN=1/n,twoPi=2*Math.PI;
+    for(let j=0;j<n;j++){
+        const v=j*invN,rowOff=j*n;
+        for(let i=0;i<n;i++){
+            const k=rowOff+i,u=i*invN;
+            const warp=noise(u*4,v*4,13,4)-.5,fold=noise(8*u,8*v,3,8)-.5;
+            const x=u+.057*warp, y=v+.085*warp+.014*fold;
+            const bedding=y*6+u+.55*Math.sin(twoPi*u)+1.5*fold;
+            // 整数周期确保接缝处的色彩和法线一致。
+            const c0=.5+.5*Math.cos(twoPi*bedding),c2=c0*c0,c4=c2*c2,c8=c4*c4,seam=c8*c8;
+            const f0=1-Math.abs(2*noise(16*x,16*y,5,16)-1),f2=f0*f0,f4=f2*f2,f8=f4*f4,fault=f8*f4*f0;
+            const rubble=noise(32*x,32*y,8,32), grain=noise(192*u,192*v,17);
+            const mineral=noise(8*x,8*y,1,8),rust=smooth(.48,.82,mineral)*(.4+.6*rubble);
+            height[k]=.32*rubble+.22*mineral+.065*grain-.074*seam-.095*fault;
+            const level=127+42*mineral+28*(rubble-.5)+23*(grain-.5)-10*seam-22*fault;
+            const o=k<<2;
+            color[o]=level+15*rust;
+            color[o+1]=level+2-8*rust;
+            color[o+2]=level+6-22*rust;
+            color[o+3]=255;
+        }
     }
-    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-        const h=(dx,dy)=>height[((j+dy+n)%n)*n+(i+dx+n)%n];
-        const x=(h(-1,0)-h(1,0))*3.6,y=(h(0,-1)-h(0,1))*3.6,l=Math.hypot(x,y,1);
-        normals.set([127.5+127.5*x/l,127.5+127.5*y/l,127.5+127.5/l,255],(j*n+i)*4);
+    for(let j=0;j<n;j++){
+        const jUp=(j===0?n-1:j-1)*n,jMid=j*n,jDn=(j===n-1?0:j+1)*n;
+        for(let i=0;i<n;i++){
+            const iL=i===0?n-1:i-1,iR=i===n-1?0:i+1;
+            const dx=(height[jMid+iL]-height[jMid+iR])*3.6;
+            const dy=(height[jUp+i]-height[jDn+i])*3.6;
+            const invL=127.5/Math.sqrt(dx*dx+dy*dy+1);
+            const o=(jMid+i)<<2;
+            normals[o]=127.5+dx*invL;
+            normals[o+1]=127.5+dy*invL;
+            normals[o+2]=127.5+invL;
+            normals[o+3]=255;
+        }
     }
     function texture(bytes){
         const tex=new T.DataTexture(bytes,n,n);
