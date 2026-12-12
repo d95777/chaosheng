@@ -2,21 +2,22 @@
 
 《潮生》是用 Three.js 构建的实时国风山海场景。听澜剑宗沿海崖而建，双涧飞瀑汇入港湾，银青长鬃的灵鲲从山门上方掠过。你可以从听潮桥步行入宗，御剑巡山，或跟随巡崖金翎飞向结婴天象中的灵树。
 
-**[下载离线单文件 · 631.8 KB](https://github.com/d95777/chaosheng/raw/refs/heads/main/offline/chaosheng.html)**　|　[运行源码](#本地运行)　|　[部署到网站](#构建与部署)
+**[在线演示](https://d95777.github.io/chaosheng/)**　|　**[下载离线单文件 · 631.8 KB](https://github.com/d95777/chaosheng/raw/refs/heads/main/offline/chaosheng.html)**　|　[运行源码](#本地运行)　|　[部署到网站](#构建与部署)
 
-把文件保存为 `chaosheng.html`，用支持 WebGL 2 和 Gzip 流式解压的现代浏览器双击打开。Three.js 与场景代码已内嵌，可离线游览。
+离线使用时，将文件保存为 `chaosheng.html` 后双击打开。浏览器需支持 WebGL 2 与 Gzip 流式解压。Three.js 与场景代码已内嵌，可离线游览。
 
 ## 网页实际加载量
 
-**启用 Brotli 时，打开完整场景共下载 436.8 KB。** 本地用 Chrome 在空缓存下测试，页面只请求了 HTML、CSS 和 JavaScript 三个文件，已包含 Three.js。
+[GitHub Pages 在线演示](https://d95777.github.io/chaosheng/)在 Chrome 空缓存下实测下载 **523.8 KB**。三个请求均使用 Gzip，已包含 Three.js 和完整场景。
 
-| 服务器返回的格式 | 下载总量 |
-| --- | ---: |
-| Brotli | **436,830 字节** |
-| Gzip | 518,472 字节 |
-| 未压缩 | 1,419,168 字节 |
+| 资源 | 线上下载量 | 解压后 |
+| --- | ---: | ---: |
+| HTML | 2,589 字节 | 6,476 字节 |
+| CSS | 3,307 字节 | 11,643 字节 |
+| JavaScript（含 Three.js） | 517,940 字节 | 1,401,049 字节 |
+| **合计** | **523,836 字节** | **1,419,168 字节** |
 
-Brotli 实测由 HTML 2,053 字节、CSS 2,905 字节、JavaScript 431,872 字节组成。表中统计响应正文，不含 HTTP 头。浏览器只下载其中一种格式。服务器的压缩设置和浏览器缓存会影响实际流量。
+表中只统计响应正文。计入响应头后，Chrome 网络面板记录的总传输量约为 **525.2 KB**。本次测试于 2026 年 12 月 12 日完成，实际流量会随缓存和服务器设置变化。
 
 ## 项目文件大小
 
@@ -69,7 +70,11 @@ npm run dev
 | `npm run preview` | 在本地预览已构建的网站 |
 | `npm run build:single` | 先构建网站，再生成 `offline/chaosheng.html` |
 
-将 `dist/` 的内容部署到静态服务器，保留 `assets/` 相对路径。浏览器访问原始文件名，服务器根据 `Accept-Encoding` 选择同名的 `.br`、`.gz` 或原文件。预压缩响应应保留原文件的 MIME 类型，设置对应的 `Content-Encoding: br` 或 `Content-Encoding: gzip`，并返回 `Vary: Accept-Encoding`。仅上传压缩文件不会自动启用协商。
+本站从 `gh-pages` 分支的根目录发布，`main` 分支保留源码和离线版。更新演示时，需重新构建并同步网页入口和 `assets/` 资源。
+
+自行部署时，将 `dist/` 的内容上传到静态服务器，保留 `assets/` 相对路径。若使用构建生成的预压缩文件，Brotli 响应正文共 436,830 字节，Gzip 共 518,472 字节。GitHub Pages 使用自己的压缩设置。
+
+浏览器访问原始文件名，服务器根据 `Accept-Encoding` 选择同名的 `.br`、`.gz` 或原文件。预压缩响应应保留原文件的 MIME 类型，设置对应的 `Content-Encoding: br` 或 `Content-Encoding: gzip`，并返回 `Vary: Accept-Encoding`。仅上传压缩文件不会自动启用协商。
 
 网站入口是构建后的 `dist/index.html`。直接离线使用请打开 `offline/chaosheng.html`，保留内嵌数据原样，避免再次格式化。
 
